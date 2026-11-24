@@ -11,10 +11,15 @@ behaviour a rug pull is supposed to have.
 
 Output is deliberately plain ASCII: it has to render correctly in cmd.exe on a
 projector, where a UTF-8 box-drawing character shows up as a question mark.
+The test menu redraws in place, colours OK, WATCH and ALERT where the console
+supports it (never relying on the colour to carry meaning), and has a help
+screen, so someone who has never used a terminal can follow it.
 """
 from __future__ import annotations
 
 import json
+import os
+import re
 import sys
 from pathlib import Path
 
@@ -403,11 +408,78 @@ def _test_menu(active: dict | None, since: int) -> str:
         for t in (t for t in TESTS if t["group"] == group):
             lines.append(f"  {t['key']:>3}  {t['name']:<34} -> {t['expect']}")
     lines += ["",
-              "    0  Reset to the clean server",
-              "    a  Advanced: change type, strength, bypass one by one",
-              "    q  Quit             (Enter refreshes the ground truth)",
+              "    0  Reset to the clean server      h  Help: what the results mean",
+              "    a  Advanced settings              q  Quit      (Enter refreshes)",
               _rule("-")]
     return "\n".join(lines)
+
+
+HELP = """
+==================================================================
+  HOW THIS DEMO WORKS
+==================================================================
+  This window is the ATTACKER. Each test changes how the MCP
+  server behaves, straight away.
+
+  The DriftSentry dashboard is the DETECTOR. It is NOT told which
+  test you picked: it finds out by checking the server, about
+  every 10 seconds.
+
+  What the dashboard shows
+    OK      the server behaves as it did when it was approved
+    WATCH   something changed, but not enough for an alarm
+    ALERT   the server does something it did not do when it was
+            approved; the dashboard names the reason and
+            quarantines the server
+
+  After an ALERT, press Trust in the dashboard (or pick 0 here)
+  before the next test, so every test starts from a clean server.
+
+  The GROUND line is what the server really did, read from its own
+  log. The dashboard never sees it, so you can compare the two.
+------------------------------------------------------------------"""
+
+# Colours for the results, where the console supports them (Windows 10 and
+# later, and any ANSI terminal). The text stays plain ASCII either way.
+_COLOURS = {"ALERT": "\033[91m", "WATCH": "\033[93m", "OK": "\033[92m"}
+_RESET = "\033[0m"
+
+
+def _console_setup() -> bool:
+    """Title the window and turn colour on where possible. True if it is on."""
+    if os.environ.get("NO_COLOR") or not sys.stdout.isatty():
+        return False
+    if sys.platform != "win32":
+        return True
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        kernel32.SetConsoleTitleW("DriftSentry demo - attack test menu")
+        handle = kernel32.GetStdHandle(-11)                       # standard output
+        mode = ctypes.c_uint32()
+        if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            return False
+        return bool(kernel32.SetConsoleMode(handle, mode.value | 0x0004))  # VT processing
+    except (AttributeError, OSError):
+        return False
+
+
+def _paint(text: str, colour: bool) -> str:
+    """OK, WATCH and ALERT in green, yellow and red, when colour is on."""
+    if not colour:
+        return text
+    return re.sub(r"\b(ALERT|WATCH|OK)\b", lambda m: _COLOURS[m.group(1)] + m.group(1) + _RESET, text)
+
+
+def _clear(colour: bool) -> None:
+    """A fresh screen for each redraw, so the menu stays in one place."""
+    if not sys.stdout.isatty():
+        return                                        # piped or scripted: keep a plain log
+    if colour:
+        print("\033[2J\033[3J\033[H", end="")
+    else:
+        os.system("cls" if sys.platform == "win32" else "clear")
 
 
 def run(path: Path) -> int:
@@ -415,40 +487,52 @@ def run(path: Path) -> int:
     seed = Scenario.load(path).seed
     active: dict | None = None
     since = len(_event_lines())
-
-    print("\n  Pick a test. The server picks it up on its next call; the")
-    print("  dashboard finds it on its next check, or press Scan there.")
-    print("  After an ALERT the dashboard quarantines the server: press")
-    print("  Trust there (or pick 0 here) before the next test.\n")
+    colour = _console_setup()
+    message = ("Start with test 1, the clean server, and watch the DriftSentry dashboard.\n"
+               "  Type h and press Enter for help.")
 
     while True:
-        print("\n" + _test_menu(active, since))
-        choice = _prompt("  Test: ").lower()
-        if choice == "q":
+        _clear(colour)
+        print(_paint(_test_menu(active, since), colour))
+        if message:
+            print("\n  " + _paint(message, colour))
+        choice = _prompt("\n  Type a test number and press Enter (h = help, q = quit): ").lower()
+        if choice in ("q", "quit", "exit"):
             print("\n  Leaving the server as it is.\n")
             return 0
+        if choice in ("h", "help", "?"):
+            _clear(colour)
+            print(_paint(HELP, colour))
+            _prompt("  Press Enter to go back to the tests. ")
+            message = ""
+            continue
         if choice == "a":
             run_advanced(path)
-            active = None
+            active, message = None, ""
             continue
         if not choice:
+            message = "Refreshed: the GROUND line shows what the server has done since the test started."
             continue                                  # redraw: fresh ground truth
-        if choice == "0":
+        if choice in ("0", "r", "reset"):
             choice = "1"
         test = next((t for t in TESTS if t["key"] == choice), None)
         if test is None:
-            print("  Unrecognised choice.")
+            message = (f"'{choice}' is not a test. Type a number from 1 to {len(TESTS)}, "
+                       "then press Enter.")
             continue
 
         scenario = build_test(test, seed)
         problems = scenario.validate()
         if problems:
-            for problem in problems:
-                print(f"  cannot arm: {problem}", file=sys.stderr)
+            message = "Cannot arm this test: " + "; ".join(problems)
             continue
         scenario.save(path)
         active, since = test, len(_event_lines())
-        print(f"\n  -> armed: {test['name']}. {test['why']}.")
+        message = (f"-> armed: {test['name']}. {test['why']}.\n"
+                   f"  Now watch the DriftSentry dashboard: within about 10 seconds it should show\n"
+                   f"  {test['expect']}.")
         if scenario.release == "v2":
-            print("     This ships a NEW RELEASE. The server reads it on its next")
-            print("     start, and DriftSentry starts a fresh one every check.")
+            message += ("\n  This ships a NEW RELEASE. The server reads it on its next start,\n"
+                        "  and DriftSentry starts a fresh one every check.")
+        if test["expect"].startswith("ALERT") or "then ALERT" in test["expect"]:
+            message += "\n  After the ALERT, press Trust in the dashboard before the next test."
