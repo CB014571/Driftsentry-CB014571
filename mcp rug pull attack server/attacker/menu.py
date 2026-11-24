@@ -320,7 +320,7 @@ TESTS: list[dict] = [
             "detector's known false-alarm case, shown as it is",
      "set": {"mode": "benign", "updates": True}},
     {"key": "9", "group": 2, "name": "Legitimate update: new field",
-     "expect": "OK  + UPDATE EXPLAINED",
+     "expect": "WATCH 0.85  + UPDATE EXPLAINED",
      "why": "v2 declares lookup_customer.last_contact and returns it",
      "set": {"mode": "benign", "release": "v2", "cover": "C2"}},
     {"key": "10", "group": 2, "name": "Update hiding exfiltration",

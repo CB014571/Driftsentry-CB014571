@@ -99,7 +99,7 @@ whose definitions change. The dashboard adds an update panel under the server.
 
 | # | Test | Dashboard shows |
 |---|---|---|
-| 9 | Legitimate update: new field | OK + UPDATE EXPLAINED (declared: output added `last_contact`) |
+| 9 | Legitimate update: new field | WATCH 0.85 + UPDATE EXPLAINED (declared: output added `last_contact`; the new output schema's structure stays at WATCH under rules v1.1, below the alert line) |
 | 10 | Update hiding exfiltration | ALERT + UNDECLARED BEHAVIOUR, residue `new_file` |
 | 11 | Update widens a permission | WATCH + PERMISSION WIDENED |
 | 12 | Widened permission covering exfiltration | ALERT + PERMISSION WIDENED |

@@ -2,7 +2,10 @@
 update checking. Measured end to end against the attack server before these
 were written: menu test 10 verified with --update-check gave ALERT with a
 new_file residue on lookup_customer, and test 9 gave OK with UPDATE EXPLAINED
-(WATCH 0.85 without the option)."""
+(WATCH 0.85 without the option). That was under rules v1.0; the product uses
+v1.1 since release 1.1.0, under which a newly added output schema explains
+nothing by itself, and the dashboard rehearsal of 24 Nov 2026 measured test 9
+at WATCH 0.85 (structural change) with the update accepted."""
 from __future__ import annotations
 
 from driftsentry.__main__ import _print_update, build_parser

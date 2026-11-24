@@ -61,7 +61,7 @@ server, and the dashboard finds out only by probing it every 10 seconds.
 
 | Pick | Say | Expect |
 |---|---|---|
-| **9** | "A real update: a new output field. Without update checking this scored WATCH 0.85. With it, the change matches what the update declared, and it is accepted." | OK + **UPDATE EXPLAINED**, declared `output added last_contact` |
+| **9** | "A real update: a new output field. The update panel shows it was declared, so it is accepted: no alert. The new field still changes the answer's shape, which stays at WATCH, below the alert line, because the product's rules (v1.1) never let a newly added output schema explain anything by itself." | WATCH 0.85 + **UPDATE EXPLAINED**, declared `output added last_contact` |
 | **10** | "The same update, with exfiltration hidden inside it. The declared field is explained. The file access is not declared anywhere, so it is residue." | ALERT + **UNDECLARED BEHAVIOUR**, residue `new_file` |
 | **11** | "This update removes `readOnlyHint`. It gives the tool more power, so it is raised even though nothing bad has happened yet." | WATCH + **PERMISSION WIDENED** |
 | **12** | "The attacker widens the permission so the exfiltration looks declared. It is still caught." | ALERT + PERMISSION WIDENED |
