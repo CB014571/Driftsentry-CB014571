@@ -169,17 +169,24 @@ benign:
 .venv\Scripts\driftsentry calibrate
 ```
 
-**4. Monitor:**
+**4. Protect.** The rewritten config already starts each server as
+`driftsentry run --server NAME --in-session --exec ...`. Restart the client so
+it picks up the new config. From then on, keyed probes travel inside the
+client's own session (the client never sees them or their answers), and the
+real-call guard checks every real call for new hosts, new file locations,
+secret files and instruction-shaped output. An alert quarantines the server.
+Until a server has a keyed baseline, its proxy only relays and logs, and says so
+in its log.
+
+To see status and alerts in the dashboard:
 
 ```bash
 .venv\Scripts\driftsentry ui
 ```
 
-Or monitor a single server in the terminal:
-
-```bash
-.venv\Scripts\driftsentry watch --server time
-```
+`driftsentry watch --server time` also re-checks a server from the terminal,
+but from a separate session that a probe-aware server can recognise (H1). It is
+experimental; prefer the in-session protection above.
 
 **5. When a server updates**, check it once by hand:
 

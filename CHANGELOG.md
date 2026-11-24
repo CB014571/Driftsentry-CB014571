@@ -1,5 +1,21 @@
 # Changelog
 
+## Housekeeping after 1.1.0 (2026-11-20 to 2026-11-24)
+
+No change to detection, scoring or any measured result.
+
+* `init` now wires each server in protect mode (`run --in-session`), so a client
+  onboarded with it gets in-session verification and the real-call guard, as
+  the workflow describes. Before a server has a keyed baseline its proxy only
+  relays and logs.
+* `verify` output: the definition line now says it covers names, descriptions
+  and input schemas, and the update line says it also covers output schemas
+  and annotations; together they no longer read as a contradiction.
+* `eval_results/tables.md` lists H2c and H3c in Table 11.
+* Documentation: README brought up to 1.1.0; a current `docs/CODE_GUIDE.md`;
+  the viva runbook's answers corrected; earlier working documents moved to
+  `docs/archive/`; `run_exp2_when_ready.py` moved to `scripts/`.
+
 ## 1.1.0 (2026-11-16)
 
 The scope-frozen release. One workflow, defaults chosen from the measured

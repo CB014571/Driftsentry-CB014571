@@ -155,7 +155,10 @@ def wrap_entry(name: str, entry: dict[str, Any], launcher: tuple[str, list[str]]
     where any user on the machine could read them from the process list.
     """
     command, prefix = launcher
-    args: list[str] = [*prefix, "run", "--server", name]
+    # --in-session is the product's protect step: probes inside the live
+    # session plus the real-call guard. Until the server has a keyed baseline
+    # the proxy only relays and logs, and says so in its log.
+    args: list[str] = [*prefix, "run", "--server", name, "--in-session"]
 
     if entry.get("cwd"):
         args += ["--cwd", str(entry["cwd"])]

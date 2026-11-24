@@ -79,7 +79,13 @@ Open [eval_results/tables.md](../eval_results/tables.md) at Table 10:
   alarms on synthetic benign updates. But 2 of 4 real benign upgrades left a
   residue, against a 15% target.
 * **Validation PASS.** Full DriftSentry 10/10 against hash pinning 0/10
-  (McNemar p = 0.002).
+  (McNemar p = 0.002); across five replications 56/56 against 0/56; attacks on
+  never-called tools 16/16 against passive monitoring 0/16.
+* **Follow-ups (Table 11), all FAIL as pre-registered.** In-session
+  verification with the real-call guard (H2c) caught every attack the learned
+  recogniser fired (10/10) but probes stayed distinguishable (best AUC 0.782)
+  and false alarms rose. Rules v1.1 and v1.2 each left a residue on 1 of 3
+  held-out real upgrades.
 
 ## If something breaks
 
@@ -100,16 +106,20 @@ hashed file before any result was measured, and failed hypotheses were left
 failed.
 
 **"Why did H3 fail?"**
-The time and git upgrades changed behaviour without declaring it: the new time
-release added structured output, and git reworded two descriptions. Whether a
-user should be told about that is debatable, but under the frozen rules it is
-residue, and it is reported as residue.
+Residue checking caught 45 of 45 hidden attacks, but 2 of 4 real benign
+upgrades (time, git) left a residue against a 15% target. Both had moved to a
+newer MCP SDK, which changed the envelope around their answers: time gained a
+structured copy of the same answer, and git's errors were reworded by the SDK.
+Under the frozen v1.0 rules that is residue, and it is reported as residue.
+Rules v1.1 explained those two causes and was then tested on held-out servers,
+where sqlite (renamed tools) still left a residue (H3b); v1.2 left one on
+tree-sitter (H3c). Both follow-ups fail and are reported.
 
 **"What was not measured?"**
-Experiment 2 (fixed against keyed probes as a rate) was not run; only a
-four-cell demonstration exists. Per-tool thresholds and attacks on never-called
-tools were not measured. Three real servers could not run their old release on
-the current environment.
+The H3c synthetic re-run under rules v1.2 and its design check were not run
+before the scope was frozen; the product therefore uses rules v1.1. RO9 asked
+for 15 to 25 real servers and 10 were measured. Everything else in the
+evaluation plan has a result in `eval_results/tables.md`.
 
 **"Could this run in production?"**
 For stdio servers, yes: `driftsentry init` wraps a real client config and

@@ -57,7 +57,7 @@ py -m venv .venv
 | 2. Protect | `driftsentry run --server NAME --in-session --exec CMD...` | Proxy the server and verify it from inside the live session: probes travel with the user's own calls, and every real call is checked by the real-call guard. Alerts quarantine the server; `--enforce` also refuses calls to it. |
 | 3. On update | `driftsentry verify --server NAME --update-check` | Check a changed server against what its new tool definitions declare. The product uses residue rules v1.1, the most completely measured set. |
 | Respond | `driftsentry report`, `quarantine`, `trust` | Alert history and policy state. |
-| Set up | `driftsentry init --config PATH`, `restore` | Route an MCP client's servers through DriftSentry, and take it out again. |
+| Set up | `driftsentry init --config PATH`, `restore` | Route an MCP client's servers through DriftSentry in protect mode (`run --in-session`), and take it out again. |
 
 ### What is measured, and what is not
 
@@ -147,7 +147,8 @@ eval/               the evaluation harness and statistics
 eval_results/       raw results and tables.md
 tests/              pytest suite
 examples/ scripts/  per-component self-checks (scripts/run_all_checks.py)
-docs/               user guide, viva runbook, code guide
+docs/               user guide, viva runbook, code guide (earlier working
+                    documents are kept in docs/archive/)
 ```
 
 ## Limits

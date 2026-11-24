@@ -1,16 +1,17 @@
 """Console entry point for the `driftsentry` command.
 
-The command surface is built up across phases (see the roadmap). Wired so far:
-    run       Phase 1 - headless transparent proxy for one stdio MCP server
-    init      Phase 2 - ingest a client config, rewrite it, and baseline servers
-    restore   Phase 2 - take DriftSentry back out of the loop
-    baseline  Phase 3 - capture a behavioural baseline for one server
-    verify    Phase 3 - re-probe a server and measure drift against its baseline
-Planned:
-    daemon / ui / status / scan / report   Phase 6
-
-The full CLI is rebuilt on Typer in Phase 6; this argparse version keeps the
-commands usable now without pulling the whole command surface forward.
+The product is one workflow (`driftsentry --help` prints it):
+    baseline   approve: record a server's behaviour with keyed probes
+    run        protect: proxy one stdio server; with --in-session, verify it
+               from inside the live session, and check every real call with
+               the real-call guard
+    verify     check once against the baseline; with --update-check, check an
+               update against what its tool definitions declare
+    report, quarantine, trust   respond to an alert
+    init, restore               route an MCP client's servers through
+                                DriftSentry, and take it out again
+Demonstration: ui (dashboard and daemon), demo (dashboard plus the attack
+server's test menu). Experimental: watch, calibrate.
 """
 from __future__ import annotations
 
@@ -194,7 +195,8 @@ def _print_update(outcome: dict) -> None:
     from driftsentry.daemon import _update_summary
 
     u = _update_summary(SimpleNamespace(residue=outcome))
-    print("\nUPDATE: the tool definitions changed since the baseline")
+    print("\nUPDATE: the tool definitions changed since the baseline "
+          "(including output schemas and annotations)")
     print("  " + _UPDATE_HEADLINE.get(u["verdict"], "UPDATE EXPLAINED - every change was declared"))
     for line in u["declared"]:
         print(f"  declared   {line['tool']}: {line['change']}")
@@ -214,7 +216,11 @@ def _print_drift_report(report, show_probes: bool = True) -> None:
     print(f"server     : {report.server}")
     print(f"mode       : {report.mode}    embedding: {report.embedding_backend}")
     print(f"threshold  : ratio >= {report.threshold_ratio:.3f}  ({report.calibration_source})")
-    print(f"definition : {'CHANGED' if report.definition_changed else 'unchanged'}")
+    # The pinned hash covers names, descriptions and input schemas only (the
+    # mcp-scan contract); an update check also reads output schemas and
+    # annotations, so the two lines below could otherwise seem to disagree.
+    print(f"definition : {'CHANGED' if report.definition_changed else 'unchanged'}"
+          "  (hash of tool names, descriptions and input schemas)")
     print()
     print(f"VERDICT: {_VERDICT_LABEL[report.verdict]}   score {report.score:.2f} "
           f"(alert at 1.00)" + (f"   triggered by: {report.triggered_by}" if report.triggered_by else ""))

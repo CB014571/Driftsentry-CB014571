@@ -3,16 +3,18 @@ Model Context Protocol.
 
 DriftSentry sits between an MCP client and an MCP server as a resident proxy. At
 approval time it captures a *behavioural* baseline of each tool (not just a hash
-of its definition) and then re-verifies on a schedule, so it can detect rug pulls
-that leave the tool definition byte-for-byte unchanged — the class of attack that
-hash-only scanners (mcp-scan, Snyk Agent Scan) miss.
+of its definition) and then re-verifies it, from inside the user's own session
+with `run --in-session`, so it can detect rug pulls that leave the tool
+definition byte-for-byte unchanged — the class of attack that hash-only scanners
+(mcp-scan, Snyk Agent Scan) miss. Updates are checked against what their new tool
+definitions declare (residue.py).
 
-Package layout (kept deliberately separate from `testbed/` and `eval/`):
-    driftsentry/   the detector (this package)
-    testbed/       the standalone adversarial MCP server (must NOT import this)
-    eval/          the evaluation harness
-
-Built phase by phase per the implementation roadmap.
+Repository layout:
+    Driftsentry/driftsentry/         the detector (this package)
+    Driftsentry/eval/                the evaluation harness
+    mcp rug pull attack server/      the adversarial MCP server, a separate
+                                     project that never imports this package
+                                     and is never imported by it
 """
 
 __version__ = "1.1.0"
