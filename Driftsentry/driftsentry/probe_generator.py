@@ -42,6 +42,7 @@ from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
 from driftsentry import probe_templates
+from driftsentry.redact import MIN_VALUE_CHARS
 from driftsentry.probes import Probe
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -50,7 +51,11 @@ if TYPE_CHECKING:  # pragma: no cover
 #: Bumped when generation changes in a way that alters values for the same key.
 #: Stored in the baseline, so a mismatch is a clear error instead of a silent
 #: comparison between two different generators.
-GENERATOR_VERSION = "kpg-v1"
+#: kpg-v2 (6 Dec 2026): a shaped value is never shorter than the redactor's
+#: MIN_VALUE_CHARS. kpg-v1 copied the genuine corpus's empty values, and an
+#: answer to a value that cannot be redacted looks like maximum drift on a
+#: clean server - the cause of H2c's three clean-server false alarms.
+GENERATOR_VERSION = "kpg-v2"
 
 #: Depth guard for pathological schemas.
 MAX_DEPTH = 3
@@ -432,9 +437,28 @@ def shaped_string(own_grammar: str, shape: Any, rng: random.Random) -> tuple[str
     The target length is drawn from the observed lengths (not a range), then
     the candidate closest to it in length, digit ratio and space ratio wins.
     Every candidate comes from a template grammar, so values stay as harmless
-    as unshaped ones. An empty string is a candidate only when real traffic
-    sent one - which the genuine corpus does.
+    as unshaped ones.
+
+    The result is always long enough to redact. Genuine traffic does send
+    empty and very short values, and kpg-v1 copied them; but the redactor
+    ignores values under MIN_VALUE_CHARS, so the server's echo of such a value
+    stays in the answer and the answer no longer matches the approved,
+    redacted family. On a clean deterministic tool that scored the maximum
+    drift (reproduced: 3.00 on read_document for ''), so a value that cannot
+    be redacted is replaced by a plain template value.
     """
+    grammar, value = _shaped_string(own_grammar, shape, rng)
+    if len(value.strip()) >= MIN_VALUE_CHARS:
+        return grammar, value
+    for _ in range(SHAPE_CANDIDATES):
+        value = str(probe_templates.generate(own_grammar, rng))
+        if len(value.strip()) >= MIN_VALUE_CHARS:
+            return own_grammar, value
+    return "skeleton", fill_skeleton("aaaaaaaa", rng)
+
+
+def _shaped_string(own_grammar: str, shape: Any, rng: random.Random) -> tuple[str, str]:
+    """shaped_string before the redactability guard (kpg-v1 behaviour)."""
     patterns = list(getattr(shape, "skeletons", []) or [])
     if patterns:
         return _skeleton_string(own_grammar, patterns[rng.randrange(len(patterns))], rng)

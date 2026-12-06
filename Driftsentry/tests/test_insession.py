@@ -48,14 +48,17 @@ def test_shaped_values_follow_the_genuine_lengths():
     assert sum(abs(n - 6) <= 1 for n in lengths) >= 10
 
 
-def test_shaping_never_sends_an_empty_value_unless_users_did():
+def test_shaping_never_sends_an_empty_value_even_when_users_did():
+    # Until kpg-v2 an empty value was sent when users had sent one. It cannot
+    # be redacted, and that caused H2c's clean-server false alarms (see
+    # tests/test_redactable_probes.py), so now it never is.
     import random
     shape = ToolShape(lengths=[5, 6, 7], digit_ratio=0.3)
     for i in range(50):
         _, v = shaped_string("identifier", shape, random.Random(i))
         assert v != ""
     _, v = shaped_string("identifier", ToolShape(lengths=[0]), random.Random(1))
-    assert v == ""
+    assert v.strip() != ""
 
 
 def test_shapes_record_lengths_not_values():

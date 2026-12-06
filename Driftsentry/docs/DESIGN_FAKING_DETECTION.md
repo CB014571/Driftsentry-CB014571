@@ -39,11 +39,27 @@ H2c data point at a different route:
      the maximum score 3.0, and `get_weather` once at 1.97. The L1 run's clean
      episodes, same seeds, raised none.
 
-   The cause of the clean-server alarms is **not yet established**. It is not
-   probes landing on real documents: none of the 180 `read_document` probes
-   in the H2c collection named a real path. Week 2 reproduces it first. The
-   comparison this design adds does not use the approval baseline at all
-   (section 6), so whatever the cause, it cannot produce a faking alarm.
+   **Cause, found and reproduced on 6 Dec 2026:**
+   * H2c's shaped generator copied the genuine corpus's value shapes. Its
+     profile had an empty skeleton for every tool, so some probes were the
+     empty string: 13 of 180 `read_document` probes, 9 for `get_weather`, 7
+     for `lookup_customer`, in the H2c collection.
+   * The redactor ignores values under 4 characters (`MIN_VALUE_CHARS`). The
+     server's echo of an empty value therefore stays in the answer, and the
+     answer no longer matches the approved, redacted family.
+   * On a clean server this reproduces the recorded scores. `read_document('')`
+     scores 3.00 (recorded: 3.0). An empty city on `get_weather` scores about
+     1.84 (recorded: 1.97). Normal values score 0.00 and about 0.50.
+   * The episode logs do not store probe values, so the link to the three
+     individual episodes is inferred from the mechanism and the matching
+     scores.
+
+   **Fixed** in generator `kpg-v2`: a shaped value is never shorter than
+   `MIN_VALUE_CHARS` (`tests/test_redactable_probes.py`). The old behaviour
+   gave an unredactable value in 18 of 400 draws on the H2c profile. H2c's
+   results and verdict stay as recorded. H5 runs on `kpg-v2`. The comparison
+   this design adds does not use the approval baseline at all (section 6), so
+   this kind of fault cannot produce a faking alarm in any case.
 
 This iteration stops trying to hide the test. **It catches the cheat
 instead.** A server that behaves differently when it believes it is tested
@@ -70,8 +86,36 @@ any behavioural difference as evidence of evasion (Balzarotti et al., NDSS
 engines catch cloaking websites the same way, by fetching a page as a crawler
 and as a user and comparing (Wang, Savage and Voelker, CCS 2011; Invernizzi et
 al., IEEE S&P 2016). As far as this project has found, it has not been applied
-to MCP servers. *(Citations to be checked against the papers before they go
-into the report.)*
+to MCP servers.
+
+References (each checked on 6 Dec 2026 against the publisher's or the
+authors' own listing):
+
+* Balzarotti, D., Cova, M., Karlberger, C., Kruegel, C., Kirda, E. and
+  Vigna, G. (2010). *Efficient detection of split personalities in malware.*
+  NDSS 2010, San Diego.
+  * Method: compares a sample's behaviour in the analysis system with an
+    uninstrumented reference host, using record and replay.
+* Lindorfer, M., Kolbitsch, C. and Milani Comparetti, P. (2011). *Detecting
+  environment-sensitive malware.* RAID 2011, LNCS 6961, pp. 338-357.
+  doi:10.1007/978-3-642-23644-0_18.
+  * Method: the Disarm system compares behaviour across several sandboxes.
+* Kirat, D., Vigna, G. and Kruegel, C. (2014). *BareCloud: bare-metal
+  analysis-based evasive malware detection.* 23rd USENIX Security Symposium,
+  pp. 287-301.
+  * Method: compares behaviour on bare metal with emulated and virtualised
+    systems.
+* Wang, D. Y., Savage, S. and Voelker, G. M. (2011). *Cloak and dagger:
+  dynamics of web search cloaking.* ACM CCS 2011.
+  doi:10.1145/2046707.2046763.
+  * Method: the Dagger crawler compares the page a search engine is served
+    with the page a user is served.
+* Invernizzi, L., Thomas, K., Kapravelos, A., Comanescu, O., Picod, J.-M.
+  and Bursztein, E. (2016). *Cloak of visibility: detecting when machines
+  browse a different web.* IEEE S&P 2016, pp. 743-758.
+  doi:10.1109/SP.2016.50.
+  * Method: flags pages that show different content to different browsing
+    profiles.
 
 ## 3. Threat model: the faking server
 
@@ -266,7 +310,7 @@ arm (section 8).
 * **Differential, not historical.** `behavioural_drift` asks "is this answer
   like the answers at approval?" That question is answered wrongly whenever
   the world moves on: data changes, a tool rewords, or the clean-server cause
-  in section 1 occurs. The faking check asks "did the same input, sent now,
+  in section 1 occurs (now fixed, but the class of fault remains possible). The faking check asks "did the same input, sent now,
   get the same treatment on both channels?" Nothing that happened since
   approval enters that comparison.
 * Only properties the tool's own null pairs keep steady are compared.
@@ -330,7 +374,12 @@ on:
   real servers (`time`, `calculator`, `git`, `sqlite`, `duckdb`, `motherduck`
   local, `alchemy`).
 * The absolute false-alarm rates of both configurations are reported, not
-  only the difference. H5 does not claim to fix the H2c drift false alarms.
+  only the difference.
+* The clean-server false alarms under `kpg-v2` are reported against H2c's
+  3 of 6. This comparison is descriptive: it uses different runs, and the
+  credit belongs to the generator fix, not to the faking checks. Honest-update
+  false alarms from `behavioural_drift` are expected to remain. H5 does not
+  claim to remove them.
 
 **Matrix.**
 
@@ -405,7 +454,7 @@ H2, H2b and H2c stay FAIL whatever H5 shows.
 | Week | Work | Tests first |
 |---|---|---|
 | 1 | This design; seal H5 (sha256) | the pre-registration verifies |
-| 2 | Reproduce the clean-server drift alarms of the H2c L6 run (section 1) and record the cause; nothing is changed in the frozen H2c code or results | a test that reproduces it, if it can be reproduced |
+| 2 (done 6 Dec) | Reproduce the clean-server drift alarms of the H2c L6 run (section 1): cause found, fixed in `kpg-v2`; H2c's results untouched | `tests/test_redactable_probes.py` |
 | 2-3 | F1 mirror, F4 pair comparison and alert, null pairs | unit tests with scripted fake servers: honest, varying, faking, noisy-faking, state-changing |
 | 3 | Attacker spotters, faking menu, oracle hook (harness side), GROUND line | `attacker selftest` gains a section: each spotter behaves on tests, attacks real calls |
 | 4 | F2 two-costume, F3 variety, F5 stealth meter, dashboard card and meter | costume pairs keep arguments identical; meter AUC on a synthetic log |
