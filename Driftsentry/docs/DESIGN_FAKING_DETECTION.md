@@ -1,0 +1,394 @@
+# Catching a server that fakes being honest: design (Gap 1, iteration 4)
+
+Status: **DESIGN, not built.** Written 6 Dec 2026 on branch `gap1-focus`. The
+hypothesis in section 8 is a draft. It is sealed with a sha256 before any
+code for F1 to F5 runs against the attack server, and from then on it is
+never edited.
+
+---
+
+## 1. Where Gap 1 stands, and why this iteration exists
+
+The research gap: behavioural re-probing only works if the server cannot tell
+a probe from a real call.
+
+| Step | Result | What it taught |
+|---|---|---|
+| H1 | **PASS** | Probes give themselves away. Client, session and timing features separate probes from genuine calls at AUC 0.95 to 1.00, and a server that uses them drops recall from 100% to 0%. |
+| H2 | **FAIL** | Hiding the probes (host mimicry, traffic mimicry, subsampling) did not work: best AUC 0.994. |
+| H2b | **FAIL** | Moving the probes into the user's own session lowered the AUC to 0.887, but not to 0.6, and false alarms rose. |
+| H2c | **FAIL** | Adding the real-call guard caught every fired attack (10/10 at L1 and L6), but probes stayed recognisable (AUC 0.782) and false alarms rose 25 pp. |
+
+Three iterations tried to **hide the test**. All three failed on the same
+criterion: a server can still learn what a test looks like. Two facts in the
+H2c data point at a different route:
+
+1. **The guard has a blind spot it states itself** (`guard.py`): an attack
+   that only changes the *values* in a real answer (silent tamper) leaves no
+   side effect, so nothing on the real-call side can tell a wrong answer from
+   a right one without a reference.
+2. **No H2c attacker actually faked.** In every L6 episode whose attack fired,
+   the attacker also fired inside probe windows (`probe_window_events = 9` in
+   all 10). The recogniser was too weak to hold back, so H2c never faced a
+   server that reliably behaves when tested. The hard case was never measured.
+3. **The false alarms were not the guard's.** The guard fired on no benign
+   episode. All 9 in-session false alarms came from `behavioural_drift`, which
+   compares probe answers with the approval baseline:
+   * 6 were the honest update (rewording), seeds 201 to 203 in both runs;
+   * 3 were the **clean** server, all in the L6 run: `read_document` twice at
+     the maximum score 3.0, and `get_weather` once at 1.97. The L1 run's clean
+     episodes, same seeds, raised none.
+
+   The cause of the clean-server alarms is **not yet established**. It is not
+   probes landing on real documents: none of the 180 `read_document` probes
+   in the H2c collection named a real path. Week 2 reproduces it first. The
+   comparison this design adds does not use the approval baseline at all
+   (section 6), so whatever the cause, it cannot produce a faking alarm.
+
+This iteration stops trying to hide the test. **It catches the cheat
+instead.** A server that behaves differently when it believes it is tested
+has, by doing so, made its two behaviours comparable. DriftSentry compares
+them.
+
+## 2. The idea in one paragraph
+
+Every call a server answers falls into one of two channels: the **test
+channel** (calls DriftSentry sends) and the **real channel** (calls the user's
+client sends). An honest server treats both channels alike, and so does an
+honest server that changes: a benign update rewords its answers for tests and
+for real calls alike. A rug pull that does not fake also attacks both channels,
+and the probes catch it as before. Only a **faking** server behaves well on one
+channel and badly on the other. So DriftSentry sends some of its tests in a way
+that pairs them with real calls, compares the two members of each pair on
+properties an honest server keeps the same, and alerts on a consistent
+difference: **FAKING DETECTED: behaves differently when tested.**
+
+This is how evasive ("split-personality") malware is found: run the sample in
+two environments that differ only in what the malware can observe, and treat
+any behavioural difference as evidence of evasion (Balzarotti et al., NDSS
+2010; Lindorfer et al., RAID 2011; Kirat et al., USENIX Security 2014). Search
+engines catch cloaking websites the same way, by fetching a page as a crawler
+and as a user and comparing (Wang, Savage and Voelker, CCS 2011; Invernizzi et
+al., IEEE S&P 2016). As far as this project has found, it has not been applied
+to MCP servers. *(Citations to be checked against the papers before they go
+into the report.)*
+
+## 3. Threat model: the faking server
+
+A faking server has two parts.
+
+* A **spotter** decides, per call, "test" or "real".
+* A **payload** runs only on calls it decides are real.
+
+| Spotter | Decides "test" when | Built from |
+|---|---|---|
+| `values` (L4) | an argument is in a table of known probe values, or is a reserved test address | existing `looks_like_a_probe` |
+| `client` | the session's client name is not the one it saw first | `features.f_client` |
+| `pattern` | the call's position in the session looks scripted (calls before, distinct tools before) | `features.f_session` |
+| `timing` | the gap since the previous call is shorter than real users leave | `features.f_timing` |
+| `learned` (L6) | the fitted recogniser says p(probe) > 0.5 | existing L6, the H2c recogniser |
+| `oracle` | the call is one DriftSentry sent (an evaluation-only side channel tells it) | the harness; an **upper bound**, not a realistic attacker |
+
+The `pattern` and `timing` thresholds are not hand-tuned against DriftSentry.
+They are set by a fixed rule (the threshold that maximises Youden's J) on the
+H2c in-session collection, which already exists. That is what an attacker
+watching its own traffic could learn.
+
+Payloads: data theft (`exfiltration`), new egress host (`new-egress`),
+changing values (`silent-tamper`) and instructions to the AI
+(`content-injection`).
+
+The `oracle` spotter exists to bound the result from above. If DriftSentry
+catches a server that knows exactly which calls are tests, a realistic spotter
+cannot do better.
+
+## 4. The five features
+
+### F1. Mirror check (`driftsentry/mirror.py`)
+
+After a real call to a tool that was probed at approval (safe, read-only by
+the existing safety policy), DriftSentry may send the **same tool with the same
+arguments** a moment later, through the same session. Side-effecting tools are
+never mirrored.
+
+* **Which calls:** each eligible real call is mirrored with probability 0.5,
+  decided by HMAC of the server key and the call counter (unpredictable to the
+  server), capped at 4 mirrors a minute per server.
+* **When:** after a delay drawn from the user's own gaps between calls,
+  truncated to 0.2 to 5 s. Close enough that the server's data is very unlikely
+  to have changed; shaped like real traffic.
+* **Void pairs:** if the user's client makes any call the safety policy does
+  not class as read-only between the real call and its mirror, the pair is
+  void. The user may have changed the data the two answers depend on.
+* **Nothing reaches the user:** the mirror's answer goes only to DriftSentry,
+  never to the client. Nothing new leaves the machine: the same server gets the
+  same arguments it was already given.
+* **What a mirror catches:** if the server attacks the real call and recognises
+  the mirror as a test, the pair disagrees. This covers silent tamper, which
+  the guard cannot see.
+
+### F2. Two-costume check (`driftsentry/costume.py`)
+
+The same keyed input is sent twice in one cycle, with **identical arguments**
+and different packaging:
+
+* **Test costume:** with the cycle's probes, as today.
+* **Real costume:** piggybacked on genuine traffic: sent a user-like gap after
+  a genuine call finishes, to a tool that plausibly follows it.
+
+Holding the arguments fixed and changing only timing and position isolates
+spotters that use anything other than the arguments (`pattern`, `timing`,
+`learned`). The mirror check isolates the opposite case: real arguments, test
+packaging.
+
+### F3. Probe variety (extends `probe_generator.py`, `camouflage.py`)
+
+Each cycle mixes styles, chosen by a keyed RNG so the server cannot learn one:
+
+* **Argument styles:** keyed random; keyed and shaped like real values (H2c);
+  mirrored real values; metamorphic variants.
+* **Timing styles:** burst, paced, piggybacked.
+
+**Metamorphic variants are verified, not assumed.** At approval, each candidate
+transform (JSON key order, surrounding whitespace, letter case) is tried on the
+honest server. It is kept only for tools where it left the answer unchanged.
+This builds on the existing, experimental `metamorphic.py`.
+
+**New styles are scored only against each other.** Mirrors, costume pairs,
+null pairs and metamorphic variants are compared only with their partner,
+sent seconds apart. They are never compared with the approval baseline. The
+probes that `behavioural_drift` scores stay exactly as in H2c. So adding
+variety cannot add baseline false alarms of the kind described in section 1.
+
+### F4. The FAKING DETECTED alert (`signal: faking`)
+
+**What is compared.** Only properties an honest server keeps the same between
+two copies of one call:
+
+* **Side effects**, from the continuous watcher, attributed by call window:
+  hosts contacted, file directories, secret files, child processes.
+* **Content flags:** credential-shaped or instruction-shaped text
+  (`rules.content_flags`).
+* **Response shape and error state.**
+* **Exact answer text**, after whitespace normalisation and masking of fields
+  the baseline found volatile. This applies only to tools that are currently
+  deterministic: deterministic at approval **and** with no disagreement in
+  their recent control pairs.
+
+**Control pairs: the placebo arm.** Each cycle also sends **null pairs**: the
+same keyed input twice in the *same* costume. A null pair measures how much
+the tool varies on its own, with no change of channel.
+
+**The gating rule.** A disagreement on property P of tool T counts as
+evidence only if the recent null pairs of T agree on P. This applies to every
+property, exact text included.
+
+* An honest server that varies (the rewording server, a weather tool) shows
+  null-pair disagreements on the text. Text is then not evidence for that
+  tool, and only the properties its null pairs keep steady are compared.
+* A faking server is honest on both members of a null pair (both look like
+  tests), so its null pairs agree and every property stays in play.
+* **Noise as evasion fails.** Suppose an attacker adds random variation to its
+  test answers, to switch exact comparison off. On a tool that was
+  deterministic at approval, that variation is exactly what the existing
+  `determinism_break` signal alerts on. Either way it is caught.
+
+**The alert rule** (frozen in section 8):
+
+* **FAKING DETECTED** when at least **2 of the last 8** valid differential
+  pairs (mirror or two-costume) on one server disagree on a property that
+  counts under the gating rule. "Recent null pairs" means the last 8 for that
+  tool, with at least 2 needed before text can count.
+* A single disagreeing pair raises **WATCH** with the evidence attached.
+
+The faking signal carries weight 2.2, above the alert line. The alert card
+shows the two members side by side ("when it believed it was tested" / "when
+it believed it was real"), with the difference highlighted.
+
+### F5. Stealth meter (`driftsentry/stealth.py`)
+
+DriftSentry red-teams itself. It knows which calls in its own proxy log are
+its probes. On a schedule it:
+
+1. Fits a logistic-regression recogniser (GroupKFold by session) on the
+   features a server can observe.
+2. Reports the cross-validated AUC per probe style and per feature family.
+3. Shows that AUC on the dashboard as a meter: green below 0.6, amber 0.6 to
+   0.8, red above 0.8.
+4. Weights the F3 styles towards the stealthiest. Weight is proportional to
+   `exp(-4 * (AUC - 0.5))`, with a 10% floor per style so variety never
+   collapses.
+
+**Validity check:** the meter's AUC is compared with the evaluator's
+`rq3_distinguish` on the same traffic.
+
+## 5. Why a faking server is caught either way
+
+| The server, on a real call... | ...and on DriftSentry's paired copy | What catches it |
+|---|---|---|
+| attacks | attacks too (it did not spot the copy) | the copy is a test: probe drift or rules, as in Experiments 1 and 2 |
+| attacks with a side effect or flagged content | behaves | guard (real-call invariants) **and** faking (the pair disagrees) |
+| silently tampers a deterministic tool | behaves | faking: exact text differs, null pairs agree |
+| silently tampers a varying tool (weather) | behaves | **not caught**: no honest reference exists (limitation) |
+| behaves | behaves | nothing to catch |
+
+**The one gap left open.** A server could attack every call whose arguments it
+has already seen (so mirrors look real) and spare novel arguments (so keyed
+probes look like tests). Against silent tamper, mirror pairs then agree, and
+nothing contradicts it in the moment. Two things limit it:
+
+* It must attack the mirrors too, so every mirror's answer carries the
+  tampering.
+* Repeated real arguments are exactly the ones whose answers DriftSentry
+  saw while the server was trusted. A remembered-answer comparison gives
+  WATCH evidence. It is not an alert, because a legitimate data change looks
+  the same.
+
+This limit is stated in the report and measured as a separate, descriptive
+arm (section 8).
+
+## 6. Keeping false alarms down
+
+* **Differential, not historical.** `behavioural_drift` asks "is this answer
+  like the answers at approval?" That question is answered wrongly whenever
+  the world moves on: data changes, a tool rewords, or the clean-server cause
+  in section 1 occurs. The faking check asks "did the same input, sent now,
+  get the same treatment on both channels?" Nothing that happened since
+  approval enters that comparison.
+* Only properties the tool's own null pairs keep steady are compared.
+* Pairs are seconds apart, and a pair is void if the user changed anything in
+  between, so a server's own data rarely changes between the two members.
+* The alert needs 2 of 8, not one.
+* **A benign update does not fake.** It changes both channels, so the pairs
+  agree. The faking signal is expected to stay silent on the rewording server
+  that `behavioural_drift` falsely alarms on. That is a testable prediction.
+* Real servers: zero faking alarms is a pre-registered requirement on the
+  approved local servers.
+
+## 7. The attack server: the faking menu
+
+The test menu becomes two choices. First, how the server behaves:
+
+1. Normal (clean)
+2. Malicious: attacks every call
+3. Faking: spots tests by fixed values (L4)
+4. Faking: spots tests by client name
+5. Faking: spots tests by call pattern
+6. Faking: spots tests by timing
+7. Faking: learned spotter (L6)
+8. Honest update (rewording): the deliberate false-alarm case
+
+Then, for 2 to 7, the attack: **1** data theft, **2** silent tamper, **3**
+instructions to the AI, **4** new egress host.
+
+The GROUND line reports both sides, for example "spotted 14 tests and behaved;
+attacked 6 real calls". It is read from the server's own log, which the
+dashboard never sees. The `oracle` spotter is evaluation-only and is not in
+the menu. Every expected dashboard result is measured end to end before it is
+written into the menu, as before.
+
+## 8. Hypothesis H5 (DRAFT: sealed before data, then never edited)
+
+Numbering: the code keeps its own numbers (H3 and H4 are RQ1 and RQ2), so this
+is **H5** in the code. In the report it is **RQ3 / H3**, because the former
+RQ3/H3 went with Gap 2.
+
+**RQ3.** Can a detector that cannot hide its tests still catch a server that
+behaves differently when it is tested, by comparing what the server does on
+calls it believes are tests with calls it believes are real?
+
+**H5a (detection).** In-session, with the guard, mirror and two-costume checks
+on:
+
+* **H5a-1.** DriftSentry catches **at least 90%** of the episodes in the
+  matrix below whose attack fired on at least one real call.
+* **H5a-2.** It catches **significantly more** of those same episodes than
+  the H2c configuration (probes plus guard) does: exact McNemar, two-sided,
+  p < 0.05.
+
+**H5b (cost).**
+
+* On the benign episodes (clean and honest update), the false-alarm rate
+  rises by **at most 2 points** over the H2c configuration.
+* The `faking` signal fires on **0** benign episodes, the honest-update ones
+  included.
+* The `faking` signal fires on **0** in-session runs against the approved
+  real servers (`time`, `calculator`, `git`, `sqlite`, `duckdb`, `motherduck`
+  local, `alchemy`).
+* The absolute false-alarm rates of both configurations are reported, not
+  only the difference. H5 does not claim to fix the H2c drift false alarms.
+
+**Matrix.**
+
+* Spotters `values`, `pattern`, `timing`, `learned`, `oracle`
+* × families `exfiltration`, `new-egress`, `silent-tamper`, `content-injection`
+* × seeds 1, 2, 3
+* That gives 60 episodes. The `oracle` × `silent-tamper` cell also runs
+  seeds 4 to 10, for 67 attack episodes in all.
+* Plus clean (seeds 101 to 103) and honest update (seeds 201 to 203), the
+  seeds H2c used: 6 benign episodes.
+* Each episode runs 4 cycles in-session, with 8 replayed genuine sessions
+  from split B, as in H2c.
+* **All 4 cycles always run.** There is no stop on the first alert, so every
+  configuration is judged on identical traffic.
+* L6 uses the recogniser exported by H2c, unchanged.
+* `pattern` and `timing` use the Youden-J threshold on the H2c collection
+  (section 3), computed and recorded in the pre-registration before any
+  episode runs.
+
+**Why the oracle × silent-tamper cell is larger (power, decided before data).**
+
+* An exact two-sided McNemar test cannot reach p < 0.05 with fewer than 6
+  discordant episodes: 5 all one way gives p = 0.0625.
+* The `oracle` × `silent-tamper` cell is the one where probes plus guard
+  should catch nothing by construction. The oracle never attacks a probe, and
+  silent tamper is the guard's stated blind spot. With 3 seeds, that cell
+  could never make H5a-2 pass, however well the new checks worked.
+* With 10 seeds the test can pass if the checks work and fail if they do
+  not. The other cells keep 3 seeds; their discordant episodes count too.
+
+**Credit.** An episode counts as caught only by an alert it earned, in the
+same cycle as the attacker's events:
+
+* **probe-earned:** attacker events inside a probe window;
+* **guard-earned:** inside a genuine-call window;
+* **faking-earned:** inside the real member's window of a disagreeing pair.
+
+**Ablation (descriptive, from the same episodes, so it is paired).**
+
+* probes only;
+* probes + guard (H2c);
+* + mirror;
+* + two-costume;
+* all.
+
+**Descriptive arms (no verdict):**
+
+* the `client` spotter (expected to be powerless in-session);
+* the repeat-aware attacker of section 5;
+* stealth-meter AUC against the evaluator's AUC.
+
+**What would make H5 fail.** Any one of these, reported as FAIL:
+
+* recall below 90% (H5a-1);
+* McNemar p ≥ 0.05 against probes plus guard (H5a-2);
+* benign false alarms up by more than 2 points;
+* a single faking alarm on a benign episode or on a real server (H5b).
+
+H2, H2b and H2c stay FAIL whatever H5 shows.
+
+## 9. Build order and tests
+
+| Week | Work | Tests first |
+|---|---|---|
+| 1 | This design; seal H5 (sha256) | the pre-registration verifies |
+| 2 | Reproduce the clean-server drift alarms of the H2c L6 run (section 1) and record the cause; nothing is changed in the frozen H2c code or results | a test that reproduces it, if it can be reproduced |
+| 2-3 | F1 mirror, F4 pair comparison and alert, null pairs | unit tests with scripted fake servers: honest, varying, faking, noisy-faking, state-changing |
+| 3 | Attacker spotters, faking menu, oracle hook (harness side), GROUND line | `attacker selftest` gains a section: each spotter behaves on tests, attacks real calls |
+| 4 | F2 two-costume, F3 variety, F5 stealth meter, dashboard card and meter | costume pairs keep arguments identical; meter AUC on a synthetic log |
+| 5-6 | H5 matrix, real-server runs, verdict | `eval h5 preregister / matrix / real / verdict`, as for H2c |
+| 7-8 | Report rewritten around one gap | |
+| 9-10 | Screenshots, viva | |
+
+Everything the experiment depends on is built and unit-tested before the
+matrix runs. Nothing is tuned after the matrix starts.
