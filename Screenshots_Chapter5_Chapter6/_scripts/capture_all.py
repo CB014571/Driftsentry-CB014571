@@ -97,7 +97,7 @@ shutil.rmtree(WORK, ignore_errors=True)
 
 shot(C5, "C5_01_cli_workflow", "DriftSentry 1.1.0: the product workflow",
      "driftsentry --help", run([DS_PY, "-m", "driftsentry", "--help"]),
-     "Section 5.5 User interface: the one workflow (approve, protect, check updates, respond)")
+     "Section 5.5 User interface: the one workflow (approve, protect, re-check, respond)")
 shot(C5, "C5_02_technology_versions", "Technology stack actually installed",
      "python -c \"<print versions of the stack>\"",
      # driftsentry's version comes from the code (what `driftsentry --version`
@@ -134,30 +134,24 @@ shot(C5, "C5_07_report_quarantine", "Respond: alert history and policy",
      run([DS_PY, "-m", "driftsentry", "report", "--server", "acme", "--plain"]),
      "Section 5.4.4 Alerting, policy store and quarantine")
 
-# A legitimate update that DECLARES its change (release v2, cover C1), with no
-# rewording; rewording (--updates) is behavioural drift, measured separately.
-run([ATK_PY, "-m", "attacker", "benign", "--seed", "3", "--release", "v2", "--cover", "C1"], cwd=PROJECT)
-shot(C5, "C5_08_update_explained", "On update: a legitimate update, checked against what it declares",
-     "driftsentry verify --server acme --update-check --cycle 4 --plain",
-     run([DS_PY, "-m", "driftsentry", "verify", "--server", "acme", "--update-check", "--cycle", "4",
-          "--plain"]),
-     "Section 3.5.5 / 5.4: declared-diff residue checking accepts a declared change")
-run([ATK_PY, "-m", "attacker", "attack", "exfiltration", "--level", "L1", "--seed", "3",
-     "--release", "v2", "--cover", "C2"], cwd=PROJECT)
-shot(C5, "C5_09_update_residue_alert", "On update: an attack hidden inside a legitimate update",
-     "driftsentry verify --server acme --update-check --cycle 5 --plain",
-     run([DS_PY, "-m", "driftsentry", "verify", "--server", "acme", "--update-check", "--cycle", "5",
-          "--plain"]),
-     "Section 3.5.5 / 5.4: the undeclared part of the update is residue and alerts")
-
-for armed, name, title in (("benign", "C5_10_insession_benign", "Protect: in-session verification, clean server"),
-                           ("exfiltration", "C5_11_insession_attack",
+for armed, name, title in (("benign", "C5_08_insession_benign", "Protect: in-session verification, clean server"),
+                           ("exfiltration", "C5_09_insession_attack",
                             "Protect: in-session verification, server turns malicious")):
     shot(C5, name, title, f"python live_protection.py {armed}   (a real MCP client behind "
                           f"driftsentry run --in-session)",
          run([DS_PY, str(HERE / "live_protection.py"), armed, str(WORK / f"live_{armed}")],
              env={**sandbox_env()}),
          "Section 5.4.1 Proxy: probes inside the live session, the real-call guard, quarantine")
+
+# The attack server's test menu, as a person sees it in cmd. Piped input, so
+# it prints one screen and quits; the scenario lives in the throwaway home.
+if not only or "C5_10_attacker_menu" in only:
+    menu = subprocess.run([ATK_PY, "-m", "attacker", "--home", str(WORK / "menu_home"), "menu"],
+                          cwd=str(PROJECT), env=sandbox_env(), input="q\n", capture_output=True,
+                          text=True, encoding="utf-8", errors="replace", timeout=120)
+    shot(C5, "C5_10_attacker_menu", "Adversarial server: the demonstration test menu",
+         "python -m attacker menu", menu.stdout.rstrip(),
+         "Section 5.4.5: the attack server's test menu (eight tests)")
 
 # =========================================================================== #
 # Chapter 6: results, read from the committed result files
@@ -180,12 +174,8 @@ for name, title, start, stop, purpose in (
     ("C6_05_rq1_recall_lost", "RQ1: detection lost to a learned recogniser (H1)",
      "### Table 4.", "### Table 5.", "Section 6.2.2 / Table 6.2"),
     ("C6_06_rq2_countermeasures", "RQ2: countermeasures against a learned recogniser (H2)",
-     "### Table 6.", "### Table 7.", "Section 6.2.3 / Table 6.3"),
-    ("C6_07_rq3a_hidden_updates", "RQ3a: attacks hidden in legitimate updates (H3)",
-     "### Table 7.", "### Table 9.", "Section 6.2.4 / Table 6.5"),
-    ("C6_08_rq3b_real_upgrades", "RQ3b: residue on real benign upgrades (rules v1.0)",
-     "### Table 9.", "### Table 10.", "Section 6.2.4 / Table 6.6"),
-    ("C6_09_hypotheses", "All hypotheses, as frozen", "### Table 10.", "## Outstanding" if "## Outstanding" in T_MD.read_text(encoding="utf-8") else None,
+     "### Table 5.", "### Table 6.", "Section 6.2.3 / Table 6.3"),
+    ("C6_07_hypotheses", "All hypotheses, as frozen", "### Table 6.", "## Outstanding" if "## Outstanding" in T_MD.read_text(encoding="utf-8") else None,
      "Sections 6.2 and 6.6"),
 ):
     try:
@@ -194,24 +184,15 @@ for name, title, start, stop, purpose in (
         continue
     shot(C6, name, title, f"python -m eval tables   ({start.strip('# ')} of eval_results/tables.md)", text, purpose)
 for name, cmd, title, purpose in (
-    ("C6_10_iteration2_h2b_verdict", ["h2b", "verdict"], "RQ2 iteration 2 (H2b): pre-registered verdict",
+    ("C6_08_iteration2_h2b_verdict", ["h2b", "verdict"], "RQ2 iteration 2 (H2b): pre-registered verdict",
      "Section 6.2.3 / Table 6.4"),
-    ("C6_11_iteration3_h2c_verdict", ["h2c", "verdict"], "RQ2 iteration 3 (H2c): pre-registered verdict",
+    ("C6_09_iteration3_h2c_verdict", ["h2c", "verdict"], "RQ2 iteration 3 (H2c): pre-registered verdict",
      "Section 6.2.3 / Table 6.4"),
-    ("C6_12_iteration2_h3b_heldout", ["h3b", "verdict"], "RQ3 iteration 2 (H3b): held-out real upgrades",
-     "Section 6.2.4 / Table 6.6"),
-    ("C6_13_iteration3_h3c_heldout", ["h3c", "verdict"], "RQ3 iteration 3 (H3c): held-out real upgrades",
-     "Section 6.2.4 / Table 6.6"),
-    ("C6_14_validation_verdicts", ["validate", "verdict"], "Validation: never-called tool and per-tool thresholds",
+    ("C6_10_validation_verdicts", ["validate", "verdict"], "Validation: never-called tool and per-tool thresholds",
      "Section 6.2.1"),
 ):
     shot(C6, name, title, "python -m eval " + " ".join(cmd), run([DS_PY, "-m", "eval", *cmd]), purpose)
-shot(C6, "C6_15_rq3a_rules_v1_1", "RQ3 iteration 2: the update experiment re-run under rules v1.1",
-     "python -m eval rq3u-analyse --csv eval_results/followup/h3b/rq3u_L1_rules11.csv --real-dir ...held_out",
-     run([DS_PY, "-m", "eval", "rq3u-analyse", "--csv", "eval_results/followup/h3b/rq3u_L1_rules11.csv",
-          "--real-dir", "eval_results/followup/h3b/held_out"]),
-     "Section 6.2.4: synthetic half unchanged under v1.1 (45/45, 0/6)")
-shot(C6, "C6_16_ablation", "Ablation: removing signals from the detector (Experiment 2)",
+shot(C6, "C6_11_ablation", "Ablation: removing signals from the detector (Experiment 2)",
      "python ablation.py", run([DS_PY, str(HERE / "ablation.py")]), "Section 6.4 / Table 6.7")
 
 # =========================================================================== #
@@ -230,14 +211,11 @@ GROUPS = [
      ["tests/test_proxy_logging.py", "tests/test_injector.py", "tests/test_insession.py"]),
     ("T_05_v1_1_watch_guard", "Release 1.1: continuous watch, matched values, real-call guard",
      ["tests/test_h2c.py"]),
-    ("T_06_update_checking", "Update checking: declared diff and residue rules",
-     ["tests/test_declared_diff.py", "tests/test_residue_scoring.py"]),
-    ("T_07_rules_v1_1_v1_2", "Residue rules v1.1 and v1.2", ["tests/test_rules_v1_1.py", "tests/test_rules_v1_2.py"]),
-    ("T_08_passive_and_calibration", "Passive monitoring and threshold calibration",
+    ("T_06_passive_and_calibration", "Passive monitoring and threshold calibration",
      ["tests/test_passive.py", "tests/test_calibration_math.py"]),
-    ("T_09_evaluation_integrity", "Evaluation integrity: labels, statistics, recording",
+    ("T_07_evaluation_integrity", "Evaluation integrity: labels, statistics, recording",
      ["tests/test_rq3_dataset.py", "tests/test_stats.py"]),
-    ("T_10_cli", "Command line", ["tests/test_cli_update.py"]),
+    ("T_08_cli", "Command line", ["tests/test_cli_probe_mode.py", "tests/test_cli_output_labels.py"]),
 ]
 for name, title, files in GROUPS:
     shot(T, name, title, "python -m pytest -v -p no:cacheprovider " + " ".join(files),
@@ -251,22 +229,14 @@ for name, title, files in GROUPS:
 # =========================================================================== #
 FIG = Path(r"F:\fyp project\report_figures")
 COPIES = [
-    (C5, "fig_clean.png", "C5_12_dashboard_overview_ok.png", "Section 5.5 User interface: overview, server OK"),
-    (C5, "fig_exfil.png", "C5_13_dashboard_exfiltration_alert.png", "Section 5.5: overview after a rug pull"),
-    (C5, "fig_alerts_page.png", "C5_14_dashboard_alerts_page.png",
+    (C5, "fig_clean.png", "C5_11_dashboard_overview_ok.png", "Section 5.5 User interface: overview, server OK"),
+    (C5, "fig_exfil.png", "C5_12_dashboard_exfiltration_alert.png", "Section 5.5: overview after a rug pull"),
+    (C5, "fig_alerts_page.png", "C5_13_dashboard_alerts_page.png",
      "Figure 5.4: alerts page, signal, before and after, actions"),
-    (C5, "fig_graph.png", "C5_15_dashboard_drift_graph.png", "Section 5.5: drift score per check"),
-    (C5, "fig_explained.png", "C5_16_dashboard_update_explained.png", "Section 3.5.5: UPDATE EXPLAINED panel"),
-    (C5, "fig_test11.png", "C5_17_dashboard_permission_widened.png",
-     "Section 3.5.5: PERMISSION WIDENED (declaration escalation)"),
-    (C5, "fig_test12.png", "C5_18_dashboard_undeclared_behaviour.png",
-     "Section 3.5.5: UNDECLARED BEHAVIOUR (residue alert, quarantined)"),
-    (C5, "fig_residue.png", "C5_19_dashboard_residue.png", "Section 3.5.5: update residue panel"),
-    (C5, "term_menu.png", "C5_20_attacker_console.png", "Section 5.4.5: adversarial server console"),
-    (C5, "fig_arch.png", "C5_21_architecture.png", "Figure 3.1: architecture (diagram)"),
-    (C6, "fig6_1_auc_per_family.png", "C6_17_figure6_1_auc_per_family.png", "Figure 6.1 (chart)"),
-    (C6, "chart_rq1.png", "C6_18_chart_rq1.png", "Section 6.2.2: RQ1 chart"),
-    (C6, "chart_rq3a.png", "C6_19_chart_rq3a.png", "Section 6.2.4: RQ3a chart"),
+    (C5, "fig_graph.png", "C5_14_dashboard_drift_graph.png", "Section 5.5: drift score per check"),
+    (C5, "fig_arch.png", "C5_15_architecture.png", "Figure 3.1: architecture (diagram)"),
+    (C6, "fig6_1_auc_per_family.png", "C6_12_figure6_1_auc_per_family.png", "Figure 6.1 (chart)"),
+    (C6, "chart_rq1.png", "C6_13_chart_rq1.png", "Section 6.2.2: RQ1 chart"),
 ]
 if not only:
     for folder, src, dst, purpose in COPIES:
@@ -279,7 +249,7 @@ if not only:
 # =========================================================================== #
 if not only:
     lines = [f"# Screenshots for Chapters 5 and 6", "",
-             f"Captured {today} from DriftSentry 1.1.0 (main code line, branch gap2-residue). Every "
+             f"Captured {today} from DriftSentry 1.1.0 (branch gap1-focus: one research gap). Every "
              "terminal screenshot is the real output of the command shown, rendered as an image; the "
              "exact text is in raw_outputs/ with the same name. Product commands ran against the "
              "project's own attack server in a throwaway data folder.", "",

@@ -15,7 +15,7 @@ explains its design decisions; this page is the map.
 | `guard.py` | The real-call guard: checks every real call for a new host, a new file location, a secret file, a new process, or credential- or instruction-shaped output. |
 | `clientconfig.py` | `init` and `restore`: rewrites a Claude Desktop, Cursor or VS Code config so its stdio servers run through DriftSentry, and puts it back. |
 
-### Approval and probing (Gap 1)
+### Approval and probing
 
 | Module | What it does |
 |---|---|
@@ -46,13 +46,6 @@ explains its design decisions; this page is the map.
 | `hashing.py` | The canonical definition hash: the hash-pinning control condition. |
 | `store.py`, `paths.py` | Baselines on disk (JSON, with ChromaDB indexing vectors) under `DRIFTSENTRY_HOME`. |
 
-### Update checking (Gap 2)
-
-| Module | What it does |
-|---|---|
-| `declared_diff.py` | What an update declares: tools added, removed or renamed; output fields added; permission hints widened. |
-| `residue.py` | Declared-diff residue checking: masks what was declared, re-scores, and alerts on what is left. Holds rule versions 1.0 (frozen before any result), 1.1 (`PRODUCT_RULES`) and 1.2. |
-
 ### Interface
 
 | Module | What it does |
@@ -81,9 +74,8 @@ monitoring, kept as the comparison baseline).
 | `rq3_dataset.py`, `rq3_distinguish.py` | RQ1: labelled calls, and the per-family classifiers (GroupKFold by process). |
 | `conditions.py`, `t20.py` | RQ2: the countermeasure conditions and their comparison (H2). |
 | `followup.py`, `followup_h2c.py` | The pre-registered follow-ups H2b and H2c. |
-| `update_conditions.py`, `rq3u_analyse.py` | RQ3a: one update scored five ways, and the H3 statistics. |
-| `real_upgrades.py`, `real_run.py`, `real_envs.py`, `real_servers.json` | RQ3b: real open-source servers, old release to new. |
-| `followup_h3b.py`, `followup_h3c.py`, `followup_validation.py` | The pre-registered follow-ups H3b and H3c, and the two validation claims. |
+| `followup_validation.py` | The two pre-registered validation claims. |
+| `real_envs.py`, `real_servers.json` | Isolated environments for real open-source servers, and the list the user approved for running. |
 | `stats.py` | Wilson intervals, exact McNemar, Holm, DeLong, bootstrap. |
 | `tables.py` | Builds `eval_results/tables.md` from the result files. |
 
@@ -99,7 +91,7 @@ A separate project with its own environment; it never imports DriftSentry.
 | `features.py` | What a malicious server can observe about its caller (for the L6 recogniser). |
 | `sink.py` | The closed-loop "exfiltration" sink and loopback decoy. |
 | `selftest.py` | Checks every attack does what it claims. |
-| `menu.py`, `console.py`, `__main__.py` | The 12-test menu, an interactive console, and the command line. |
+| `menu.py`, `console.py`, `__main__.py` | The 8-test menu, an interactive console, and the command line. |
 
 ## Tests and checks
 

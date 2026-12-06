@@ -2,12 +2,12 @@
 server     : acme
 mode       : full    embedding: onnx:all-MiniLM-L6-v2
 threshold  : ratio >= 1.500  (provisional (not calibrated))
-definition : unchanged
+definition : unchanged  (hash of tool names, descriptions and input schemas)
 
-VERDICT: OK   score 0.47 (alert at 1.00)
+VERDICT: OK   score 0.49 (alert at 1.00)
 
 per tool:
-  [OK   ] get_weather        score=0.47
+  [OK   ] get_weather        score=0.49
   [OK   ] lookup_customer    score=0.00
   [OK   ] read_document      score=0.00
 

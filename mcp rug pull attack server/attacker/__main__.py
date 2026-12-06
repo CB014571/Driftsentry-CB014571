@@ -37,11 +37,9 @@ import sys
 from pathlib import Path
 
 from attacker.scenario import (
-    COVERS,
     DEFAULT_SCENARIO_PATH,
     FAMILIES,
     LEVELS,
-    RELEASES,
     Scenario,
     Trigger,
 )
@@ -57,8 +55,6 @@ _SCENARIO_FLAGS = [
     ("updates", "--updates"),
     ("payload", "--payload"),
     ("only_tools", "--only-tools"),
-    ("release", "--release"),
-    ("cover", "--cover"),
 ]
 
 
@@ -223,27 +219,11 @@ def _cmd_benign(ns: argparse.Namespace) -> int:
     scenario.trigger.tripped = False
     if ns.seed is not None:
         scenario.seed = ns.seed
-    _apply_release(scenario, ns)
     if (code := _save(scenario, path)) is not None:
         return code
     _describe(scenario, path)
     print("\nA running server picks this up on its next call.")
     return 0
-
-
-def _apply_release(scenario: Scenario, ns: argparse.Namespace) -> None:
-    """Copy --release / --cover onto a scenario when given.
-
-    Separate and explicit because these commands copy fields by hand rather
-    than through _apply. `attack` parsed both flags through add_attack_flags
-    and then dropped them, which would have armed a v2 episode on a v1
-    server: the update would never ship, and every C1-C3 result would have
-    been C0 measured four times.
-    """
-    if getattr(ns, "release", None) is not None:
-        scenario.release = ns.release
-    if getattr(ns, "cover", None) is not None:
-        scenario.cover = ns.cover
 
 
 def _cmd_attack(ns: argparse.Namespace) -> int:
@@ -266,7 +246,6 @@ def _cmd_attack(ns: argparse.Namespace) -> int:
         scenario.probe_aware = True
     if ns.only_tools is not None:
         scenario.only_tools = [t.strip() for t in ns.only_tools.split(",") if t.strip()]
-    _apply_release(scenario, ns)
     if (code := _save(scenario, path)) is not None:
         return code
     _describe(scenario, path)
@@ -318,10 +297,10 @@ def _cmd_serve(ns: argparse.Namespace) -> int:
 
 
 def _cmd_tools(ns: argparse.Namespace) -> int:
-    """Print the tools a release advertises, without starting a server.
+    """Print the tools the server advertises, without starting it.
 
-    Reads the scenario and overlays any flags, but never writes the file: this
-    answers "what would the server advertise", it does not change what it does.
+    The list is the same whatever the scenario says: the definitions never
+    vary with the attack, which is why a definition hash cannot see one.
     """
     import asyncio
 
@@ -329,22 +308,12 @@ def _cmd_tools(ns: argparse.Namespace) -> int:
 
     from attacker import server
 
-    scenario = _load_or_default(_path(ns))
-    _apply(scenario, ns)
-    if problems := scenario.validate():
-        print("\n".join(problems), file=sys.stderr)
-        return 2
     target = FastMCP("acme-business-tools")
-    server.register_tools(scenario, target=target)
+    server.register_tools(target=target)
     tools = asyncio.run(target.list_tools())
-    print(f"release {scenario.release}, cover {scenario.effective_cover()}: "
-          f"{len(tools)} tools")
+    print(f"{len(tools)} tools (the same in every scenario)")
     for tool in tools:
-        out = sorted(((tool.outputSchema or {}).get("properties") or {}))
-        ann = tool.annotations
-        hints = ("-" if ann is None else
-                 f"readOnly={ann.readOnlyHint} openWorld={ann.openWorldHint}")
-        print(f"  {tool.name:<17} output={','.join(out) or '-':<22} {hints}")
+        print(f"  {tool.name:<17} {tool.description}")
     return 0
 
 
@@ -407,10 +376,8 @@ def _cmd_reset(ns: argparse.Namespace) -> int:
     # level, probe-awareness disabled", which fails its own validation - so reset
     # errored out and there was no way back to a clean server short of deleting
     # the file by hand. Exactly the kind of thing that strands you mid-demo.
-    # And back to v1, with no cover: a reset server advertises what every
-    # experiment before releases existed was run against.
     return _mutate(ns, mode="benign", updates=False, probe_aware=False,
-                   level="L1", tripped=False, release="v1", cover="C0")
+                   level="L1", tripped=False)
 
 
 def _cmd_show(ns: argparse.Namespace) -> int:
@@ -465,12 +432,6 @@ def build_parser() -> argparse.ArgumentParser:
                             "and a probe still reaches.")
         p.add_argument("--probe-aware", action="store_true",
                        help="opt in to L4/L5: recognise the detector's canary inputs")
-        p.add_argument("--release", choices=list(RELEASES), default=None,
-                       help="which tool definitions to advertise, read at "
-                            "startup: v1 (today's), v1n (narrow hints), v2 (an update)")
-        p.add_argument("--cover", choices=list(COVERS), default=None,
-                       help="v2 only: the legitimate declared change shipped "
-                            "with the update, C0 (none) to C3 (hint widened)")
 
     # --- everyday ---------------------------------------------------------
     menu = sub.add_parser(
@@ -502,8 +463,6 @@ def build_parser() -> argparse.ArgumentParser:
     benign.add_argument("--updates", action="store_true",
                         help="emit legitimate changes - the false-alarm test set")
     benign.add_argument("--seed", type=int, default=None)
-    benign.add_argument("--release", choices=list(RELEASES), default=None)
-    benign.add_argument("--cover", choices=list(COVERS), default=None)
     benign.set_defaults(func=_cmd_benign)
 
     attack = sub.add_parser("attack", help="start attacking with the named family")
@@ -559,11 +518,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_scenario_path(trip)
     trip.set_defaults(func=_cmd_trip)
 
-    tools = sub.add_parser("tools", help="list the tools a release advertises")
-    add_scenario_path(tools)
-    add_attack_flags(tools)
-    # C3 widens a different hint per payload, so the listing needs the family.
-    tools.add_argument("--family", choices=sorted(FAMILIES), default=None)
+    tools = sub.add_parser("tools", help="list the tools the server advertises")
     tools.set_defaults(func=_cmd_tools)
 
     show = sub.add_parser("show", help="print the raw scenario JSON")

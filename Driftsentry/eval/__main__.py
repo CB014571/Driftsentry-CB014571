@@ -206,30 +206,6 @@ def _cmd_rq3(ns: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_h3b(ns: argparse.Namespace) -> int:
-    """H3b: rules v1.1 on held-out real upgrades (eval/followup_h3b.py)."""
-    from eval import followup_h3b
-
-    if ns.stage == "preregister":
-        print(json.dumps(followup_h3b.preregister(ns.interpreter or ""), indent=2))
-        return 0
-    followup_h3b.verify_preregistration()
-    print(json.dumps(followup_h3b.held_out_result(), indent=2))
-    return 0
-
-
-def _cmd_h3c(ns: argparse.Namespace) -> int:
-    """H3c: rules v1.2 on held-out real upgrades (eval/followup_h3c.py)."""
-    from eval import followup_h3c
-
-    if ns.stage == "preregister":
-        print(json.dumps(followup_h3c.preregister(ns.interpreter or ""), indent=2))
-        return 0
-    followup_h3c.verify_preregistration()
-    print(json.dumps(followup_h3c.held_out_result(), indent=2))
-    return 0
-
-
 def _cmd_validate(ns: argparse.Namespace) -> int:
     """The two validation claims never measured (eval/followup_validation.py)."""
     from eval import followup_validation as v
@@ -333,152 +309,6 @@ def _cmd_t20(ns: argparse.Namespace) -> int:
     return 0
 
 
-RQ3U_RULES = DEFAULT_RESULTS / "rq3u" / "rules_frozen.json"
-RQ3U_RULES_V1_1 = DEFAULT_RESULTS / "followup" / "h3b" / "rules_v1_1_frozen.json"
-RQ3U_RULES_V1_2 = DEFAULT_RESULTS / "followup" / "h3c" / "rules_v1_2_frozen.json"
-
-
-def _cmd_rq3u(ns: argparse.Namespace) -> int:
-    """RQ3a: attacks hidden in legitimate updates, scored five ways (T28).
-
-    Refuses to start unless the permitted-change rules verify against their
-    frozen file - the rules were sealed before any cover-change attack was
-    built, and scoring with rules edited since would invalidate the result.
-    A per-tool threshold file is verified the same way when one is given.
-    """
-    _quiet()
-    from driftsentry.calibration import verify_frozen
-    from driftsentry.residue import verify_rules
-    from eval.experiments import FAMILIES, SweepSpec, run_sweep, summarise
-
-    try:
-        rules = (verify_rules(RQ3U_RULES) if ns.rules == "1.0"
-                 else verify_rules(RQ3U_RULES_V1_1, "1.1") if ns.rules == "1.1"
-                 else verify_rules(RQ3U_RULES_V1_2, "1.2"))
-    except (OSError, ValueError) as exc:
-        print(f"error: the frozen rules do not verify, refusing to score: {exc}",
-              file=sys.stderr)
-        return 2
-
-    per_tool = None
-    if ns.per_tool:
-        try:
-            per_tool = dict(verify_frozen(ns.per_tool)["thresholds"])
-        except (OSError, ValueError, KeyError) as exc:
-            print(f"error: per-tool thresholds do not verify: {exc}", file=sys.stderr)
-            return 2
-
-    def split(text: str) -> tuple[str, ...]:
-        return tuple(t.strip() for t in text.split(",") if t.strip())
-
-    families = tuple(FAMILIES) if ns.families == "all" else split(ns.families)
-    covers, benign = split(ns.covers), split(ns.benign_updates)
-    seeds = tuple(int(s) for s in split(ns.seeds))
-    if ns.quick:
-        families, covers, benign, seeds = families[:1], ("C0", "C2"), (), seeds[:1]
-
-    unknown = [f for f in families if f not in FAMILIES]
-    bad = [c for c in covers + benign if c not in ("C0", "C1", "C2", "C3")]
-    if unknown or bad:
-        print(f"error: unknown families {unknown} or covers {bad}", file=sys.stderr)
-        return 2
-
-    spec = SweepSpec(
-        experiment_id=("rq3u_L1" + {"1.0": "", "1.1": "_rules11", "1.2": "_rules12"}[ns.rules]
-                       + ("_quick" if ns.quick else "")),
-        rules_version=ns.rules,
-        probe_mode=ns.probe_mode,
-        families=families, levels=split(ns.levels), seeds=seeds,
-        benign_seeds=(), benign_update_seeds=(),
-        cycles=ns.cycles,
-        update_covers=covers, benign_update_covers=benign,
-        per_tool=per_tool,
-    )
-    n = len(families) * len(spec.levels) * len(covers) * len(seeds) + len(benign) * len(seeds)
-    print(f"rules      : v{rules['rules']['version']}  sha256 {rules['_sha256'][:16]}  "
-          f"open-world {rules['rules']['open_world']}")
-    print(f"thresholds : " + (f"per-tool, {len(per_tool)} tools, from {ns.per_tool}"
-                              if per_tool else
-                              "GLOBAL calibrated threshold - no per-tool file given"))
-    print(f"families   : {', '.join(families)}")
-    print(f"covers     : {', '.join(covers)}   benign updates: {', '.join(benign) or 'none'}")
-    print(f"seeds      : {seeds}   cycles {ns.cycles}   probes {ns.probe_mode}")
-    print(f"episodes   : {n}\n")
-
-    out_dir = (Path(ns.results) / "rq3u" if ns.rules == "1.0"
-               else RQ3U_RULES_V1_1.parent if ns.rules == "1.1"
-               else RQ3U_RULES_V1_2.parent)
-    results = run_sweep(spec, ns.attacker, ns.workspace, out_dir)
-    print(summarise(results))
-    print(f"\nrows written to {out_dir / (spec.experiment_id + '.csv')}")
-    return 0
-
-
-def _cmd_rq3u_analyse(ns: argparse.Namespace) -> int:
-    """T30: RQ3 statistics and the H3 verdict, from the result files."""
-    _quiet()
-    from eval.rq3u_analyse import main as analyse
-
-    csv_path = Path(ns.csv) if ns.csv else Path(ns.results) / "rq3u" / "rq3u_L1.csv"
-    if not csv_path.is_file():
-        print(f"error: no RQ3a results at {csv_path}", file=sys.stderr)
-        return 2
-    analyse(csv_path, Path(ns.real_dir) if ns.real_dir else Path(ns.results) / "rq1")
-    return 0
-
-
-def _cmd_real(ns: argparse.Namespace) -> int:
-    """Gap 3: does the detector alarm on a genuine version upgrade?
-
-    This one installs and runs third-party code from PyPI, which is the whole
-    point - the gap asks about real servers - but it is also the only command
-    here that executes something nobody in this project wrote. It therefore
-    says exactly what it is about to install before it does, and --dry-run
-    prints that list and stops.
-    """
-    _quiet()
-    import anyio
-
-    from eval.real_run import load_specs, report, run_all
-
-    try:
-        only = tuple(s.strip() for s in ns.servers.split(",") if s.strip()) \
-            if ns.servers else ()
-        specs = load_specs(only=only)
-    except KeyError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-
-    print("Gap 3 installs and runs these releases from PyPI:")
-    for spec in specs:
-        net = " (reaches the network when called)" if spec.get("network") else ""
-        print(f"  {spec['package']}=={spec['old']} and =={spec['new']}{net}")
-    import os
-
-    if ns.interpreter:
-        os.environ["REAL_ENV_PYTHON"] = ns.interpreter
-    if ns.as_of_release:
-        os.environ["REAL_ENV_AS_OF"] = "release"
-    workspace = Path(ns.real_workspace) if ns.real_workspace else Path(ns.workspace) / "real"
-    out_dir = Path(ns.out) if ns.out else Path(ns.results) / "rq1"
-    print(f"\nenvironments : {workspace}")
-    print(f"interpreter  : {ns.interpreter or sys.executable}")
-    print(f"rules        : v{ns.rules}")
-    print(f"runs         : {ns.runs} per phase")
-    print(f"out          : {out_dir}")
-    if ns.dry_run:
-        print("\n--dry-run: nothing installed, nothing run.")
-        return 0
-    print()
-
-    done = anyio.run(lambda: run_all(
-        workspace, out_dir,
-        only=only, runs=ns.runs, resolve=not ns.no_sdk_walk,
-        clean=ns.clean, rules_version=ns.rules))
-    print(report(done))
-    return 0
-
-
 def _cmd_tables(ns: argparse.Namespace) -> int:
     """Assemble every measured result, and name what is still missing."""
     _quiet()
@@ -548,60 +378,6 @@ def main(argv: list[str] | None = None) -> int:
                      help="discard measured conditions and start over")
     t20.set_defaults(func=_cmd_t20)
 
-    rq3u = sub.add_parser("rq3u", help="attacks hidden in legitimate updates (RQ3a)")
-    rq3u.add_argument("--families", default="all",
-                      help="comma-separated attack families, or 'all'")
-    rq3u.add_argument("--levels", default="L1")
-    rq3u.add_argument("--covers", default="C0,C1,C2,C3")
-    rq3u.add_argument("--benign-updates", default="C1,C2",
-                      help="covers shipped with no attack: the false-alarm set")
-    rq3u.add_argument("--seeds", default="1,2,3")
-    rq3u.add_argument("--cycles", type=int, default=4)
-    rq3u.add_argument("--probe-mode", choices=["keyed", "fixed"], default="keyed")
-    rq3u.add_argument("--per-tool", default=None,
-                      help="a frozen per-tool threshold file (T8); verified before use")
-    rq3u.add_argument("--rules", choices=("1.0", "1.1", "1.2"), default="1.0",
-                      help="residue rules (default 1.0, as frozen; 1.1 is the H3b follow-up)")
-    rq3u.add_argument("--quick", action="store_true",
-                      help="one family, C0 and C2, one seed - checks the pipeline")
-    rq3u.set_defaults(func=_cmd_rq3u)
-
-    rq3a = sub.add_parser("rq3u-analyse", help="RQ3 statistics and the H3 verdict (T30)")
-    rq3a.add_argument("--csv", default=None,
-                      help="an RQ3a results file; default the full sweep")
-    rq3a.add_argument("--real-dir", default=None,
-                      help="real-upgrade results to pair with it; default <results>/rq1")
-    rq3a.set_defaults(func=_cmd_rq3u_analyse)
-
-    real = sub.add_parser("real", help="false alarms on real version upgrades (Gap 3)")
-    real.add_argument("--servers",
-                      default="time,calculator,git,sqlite,duckdb,motherduck,alchemy",
-                      help="comma-separated short names from real_servers.json; "
-                           "the default is every approved server - the local four "
-                           "(7 Nov) and the three databases (9 Nov)")
-    real.add_argument("--runs", type=int, default=3,
-                      help="probe runs per phase (noise, then upgrade)")
-    real.add_argument("--no-sdk-walk", action="store_true",
-                      help="do not search for an older SDK a release can run "
-                           "on; reproduces the 'unmeasurable' result instead "
-                           "of fixing it")
-    real.add_argument("--clean", action="store_true",
-                      help="rebuild the environments from scratch")
-    real.add_argument("--dry-run", action="store_true",
-                      help="print what would be installed and stop")
-    real.add_argument("--rules", choices=("1.0", "1.1", "1.2"), default="1.0",
-                      help="residue rules to score the upgrade with (default 1.0, as frozen)")
-    real.add_argument("--as-of-release", action="store_true",
-                      help="install each release with only the dependencies that "
-                           "existed when it was published (pip --uploaded-prior-to)")
-    real.add_argument("--interpreter", default=None,
-                      help="Python used to build the server environments")
-    real.add_argument("--real-workspace", default=None,
-                      help="where to build them (default <workspace>/real)")
-    real.add_argument("--out", default=None,
-                      help="results folder (default <results>/rq1)")
-    real.set_defaults(func=_cmd_real)
-
     tables = sub.add_parser("tables", help="assemble the result tables (T21)")
     tables.add_argument("--out", default=str(DEFAULT_RESULTS / "tables.md"),
                         help="where the Markdown is written")
@@ -620,18 +396,6 @@ def main(argv: list[str] | None = None) -> int:
     h2c.add_argument("--workspace-h2c", default=str(ROOT / ".eval_workspace_h2c"),
                      help="scratch directory for H2c only; the collector deletes it")
     h2c.set_defaults(func=_cmd_h2c)
-
-    h3b = sub.add_parser("h3b", help="follow-up to H3: residue rules v1.1 on held-out upgrades")
-    h3b.add_argument("stage", choices=("preregister", "verdict"))
-    h3b.add_argument("--interpreter", default=None,
-                     help="the Python the held-out environments are built with")
-    h3b.set_defaults(func=_cmd_h3b)
-
-    h3c = sub.add_parser("h3c", help="product v1.1: residue rules v1.2 on held-out upgrades")
-    h3c.add_argument("stage", choices=("preregister", "verdict"))
-    h3c.add_argument("--interpreter", default=None,
-                     help="the Python the held-out environments are built with")
-    h3c.set_defaults(func=_cmd_h3c)
 
     val = sub.add_parser("validate", help="the two validation claims never measured")
     val.add_argument("stage", choices=("preregister", "pertool-fit", "pertool",

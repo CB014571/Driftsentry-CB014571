@@ -65,4 +65,4 @@ test_subsampling.py::test_without_a_bank_every_cycle_reuses_the_same_probe PASSE
 test_subsampling.py::test_the_loop_asks_for_a_bank_when_subsampling PASSED [ 96%]
 test_subsampling.py::test_drawing_from_the_bank_sends_the_same_number_of_calls PASSED [ 98%]
 test_subsampling.py::test_a_bank_the_size_of_the_draw_is_the_bug_being_guarded_against PASSED [100%]
-============================= 66 passed in 0.17s ==============================
+============================= 66 passed in 0.43s ==============================

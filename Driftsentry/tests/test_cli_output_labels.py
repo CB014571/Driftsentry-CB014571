@@ -1,10 +1,8 @@
 """The verify output says what its definition line covers.
 
-Found on 24 Nov 2026: an update check printed "definition : unchanged" and,
-below it, "UPDATE: the tool definitions changed". Both were true - the pinned
-hash covers names, descriptions and input schemas, while the update check also
-reads output schemas and annotations - but together they read as a
-contradiction. The labels now say what each one covers.
+Found on 24 Nov 2026: "definition : unchanged" read as "nothing about the
+tools changed", when the pinned hash covers names, descriptions and input
+schemas only. The label now says what it covers.
 """
 from types import SimpleNamespace
 
@@ -12,7 +10,7 @@ from driftsentry.__main__ import _print_drift_report
 
 
 def _report(changed: bool) -> SimpleNamespace:
-    return SimpleNamespace(server="acme", mode="residue", embedding_backend="hashing",
+    return SimpleNamespace(server="acme", mode="full", embedding_backend="hashing",
                            threshold_ratio=1.5, calibration_source="provisional",
                            definition_changed=changed, verdict="ok", score=0.2,
                            triggered_by=None, tools=[])

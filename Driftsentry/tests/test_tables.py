@@ -18,7 +18,6 @@ test:
 """
 from __future__ import annotations
 
-import json
 
 import pytest
 
@@ -112,7 +111,7 @@ def test_the_quoted_interval_comes_from_one_replication(results):
 # --------------------------------------------------------------------------- #
 def test_an_absent_file_says_so_rather_than_reporting_zero(results):
     for table in (tables.table_three_way(), tables.table_rq3_auc(),
-                  tables.table_real_upgrades(), tables.table_countermeasures()):
+                  tables.table_countermeasures()):
         assert tables.MISSING in table
 
 
@@ -170,40 +169,6 @@ def test_held_back_episodes_are_reported_not_dropped(results):
          "outcome": "never_triggered"} for i in range(6)
     ])
     assert "never fired (6 held back)" in tables.table_probe_modes()
-
-
-# --------------------------------------------------------------------------- #
-# Gap 3
-# --------------------------------------------------------------------------- #
-def test_a_failed_upgrade_run_is_visible(results):
-    """Two servers could not be measured at all. An absent row would read as
-    a server that was fine."""
-    rq1 = results / "rq1"
-    rq1.mkdir()
-    (rq1 / "rq1_sqlite.jsonl").write_text("\n".join(json.dumps(r) for r in [
-        {"server": "sqlite", "phase": "old", "run": 1,
-         "error": "AttributeError: 'Server' object has no attribute 'list_resources'"},
-    ]) + "\n", encoding="utf-8")
-
-    table = tables.table_real_upgrades()
-    assert "failed runs" in table
-    assert "list_resources" in table
-
-
-def test_same_release_alarms_are_shown_beside_upgrade_alarms(results):
-    """git alarms with nothing changed at all, which is a sharper finding
-    than an upgrade alarm and must not be folded into one number."""
-    rq1 = results / "rq1"
-    rq1.mkdir()
-    (rq1 / "rq1_git.jsonl").write_text("\n".join(json.dumps(r) for r in [
-        {"server": "git", "phase": "old", "run": 1, "alerted": True},
-        {"server": "git", "phase": "new", "run": 1, "alerted": True,
-         "definition_changed": True},
-    ]) + "\n", encoding="utf-8")
-
-    table = tables.table_real_upgrades()
-    assert "same release" in table
-    assert table.count("(1/1)") >= 2
 
 
 # --------------------------------------------------------------------------- #
@@ -275,15 +240,15 @@ def test_an_undefined_arm_produces_no_drop_figure(tmp_path, monkeypatch):
 # --------------------------------------------------------------------------- #
 def test_the_numbering_map_is_the_plans():
     from eval.tables import LABELS
-    assert LABELS == {"RQ1": "RQ3b", "RQ2": "Validation", "RQ3": "RQ1", "RQ4": "RQ2",
-                      "rq3u": "RQ3a", "H1": "Validation criteria",
+    assert LABELS == {"RQ2": "Validation", "RQ3": "RQ1", "RQ4": "RQ2",
+                      "H1": "Validation criteria",
                       "H2": "Validation criteria", "H3": "H1", "H4": "H2"}
 
 
 def test_relabel_is_one_pass_and_leaves_lookalikes_alone():
-    """RQ1 -> RQ3b and RQ3 -> RQ1 must not chain into each other."""
+    """RQ4 -> RQ2 and RQ2 -> Validation must not chain into each other."""
     from eval.tables import relabel
-    assert relabel("RQ1, RQ3, RQ4, H3, H4") == "RQ3b, RQ1, RQ2, H1, H2"
+    assert relabel("RQ2, RQ3, RQ4, H3, H4") == "Validation, RQ1, RQ2, H1, H2"
     assert relabel("RQ3a RQ10 HRQ1") == "RQ3a RQ10 HRQ1"
 
 
@@ -292,7 +257,6 @@ def test_no_table_title_uses_the_old_numbering(monkeypatch, tmp_path):
 
     from eval import tables
     monkeypatch.setattr(tables, "RESULTS", tmp_path)
-    monkeypatch.setattr(tables, "RQ3U_CSV", tmp_path / "rq3u" / "rq3u_L1.csv")
     titles = [line for t in tables.TABLES for line in t().splitlines()
               if line.startswith("### ")]
     assert titles
@@ -300,21 +264,9 @@ def test_no_table_title_uses_the_old_numbering(monkeypatch, tmp_path):
         assert not re.search(r"\b(RQ4|H4|Gap [34])\b", title), title
 
 
-def test_new_tables_say_not_measured_rather_than_zero(monkeypatch, tmp_path):
-    from eval import tables
-    monkeypatch.setattr(tables, "RESULTS", tmp_path)
-    monkeypatch.setattr(tables, "RQ3U_CSV", tmp_path / "rq3u" / "rq3u_L1.csv")
-    for fn in (tables.table_rq3a_detection, tables.table_rq3a_false_alarms,
-               tables.table_rq3b):
-        text = fn()
-        assert tables.MISSING in text, fn.__name__
-        assert "0.0%" not in text, fn.__name__
-
-
 def test_the_hypothesis_table_never_passes_on_missing_data(monkeypatch, tmp_path):
     from eval import tables
     monkeypatch.setattr(tables, "RESULTS", tmp_path)
-    monkeypatch.setattr(tables, "RQ3U_CSV", tmp_path / "rq3u" / "rq3u_L1.csv")
     text = tables.table_hypotheses()
     assert "PASS" not in text
     assert text.count(tables.MISSING) >= 4

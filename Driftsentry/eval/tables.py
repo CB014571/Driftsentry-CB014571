@@ -25,10 +25,10 @@ Sources, and what each can answer
                               exists until exp2 runs, and labelled with its n.
     exp3_<family>_L1/L6.csv   detection lost to a learned recogniser, per
                               feature family. Also carries the three-way
-                              detector columns for Gap 1 and Gap 4.
+                              detector columns.
     rq3/rq3_analysis.json     AUC per family with intervals and Holm.
-    rq1/rq1_<server>.jsonl    false alarms across real version upgrades.
     t20/t20_results.json      the countermeasure conditions and H4.
+    followup/                 the pre-registered follow-ups and validation.
 """
 from __future__ import annotations
 
@@ -48,16 +48,14 @@ RQ3_FAMILIES = ["client", "session", "timing", "argument", "environment", "all"]
 # --------------------------------------------------------------------------- #
 # Numbering (T31)
 # --------------------------------------------------------------------------- #
-# The report now has two gaps and three research questions; the code, the
-# CLI and every result file keep the original plan's numbering, because
+# The report has one gap and its own research-question numbering; the code,
+# the CLI and every result file keep the original plan's numbering, because
 # renaming them would make old results unreadable. This is the ONE place the
 # two are reconciled, and every printed label goes through it.
 LABELS: dict[str, str] = {
-    "RQ1": "RQ3b",          # false alarms on real upgrades
     "RQ2": "Validation",    # active vs passive vs hash-only
     "RQ3": "RQ1",           # probe distinguishability
     "RQ4": "RQ2",           # countermeasures
-    "rq3u": "RQ3a",         # attacks hidden in legitimate updates
     "H1": "Validation criteria",
     "H2": "Validation criteria",
     "H3": "H1",
@@ -80,7 +78,8 @@ def relabel(text: str) -> str:
     """
     import re as _re
 
-    return _re.sub(r"\b(RQ[1-4]|H[1-4])\b", lambda m: LABELS[m.group(1)], text)
+    return _re.sub(r"\b(RQ[1-4]|H[1-4])\b",
+                   lambda m: LABELS.get(m.group(1), m.group(1)), text)
 
 #: Outcomes where the attack actually executed, so detection is defined.
 FIRED = ("detected", "missed")
@@ -186,7 +185,7 @@ def _rate(hits: int, n: int) -> str:
 
 
 # --------------------------------------------------------------------------- #
-# Table 1 - the probe-value upgrade (RQ1 / the detector's own contribution)
+# Table 1 - the probe-value upgrade (the detector's own contribution)
 # --------------------------------------------------------------------------- #
 def table_probe_modes() -> str:
     lines = ["### Table 1. Fixed against keyed probe values",
@@ -493,58 +492,10 @@ def table_evasion() -> str:
 
 
 # --------------------------------------------------------------------------- #
-# Table 5 - false alarms on real upgrades (Gap 3)
-# --------------------------------------------------------------------------- #
-def table_real_upgrades() -> str:
-    lines = [f"### Table 5. Real benign servers and real version upgrades ({label('RQ1')})",
-             ""]
-    files = sorted((RESULTS / "rq1").glob("rq1_*.jsonl"))
-    if not files:
-        return "\n".join(lines + [f"**{MISSING}.** No files in eval_results/rq1.", ""])
-
-    lines += ["Nothing malicious happens in any of these runs. Every alert is",
-              "a false alarm. The `same release` column changes nothing at all",
-              "between the baseline and the re-probe.",
-              "",
-              "| server | same release | after upgrade | hash fired | n per cell |",
-              "| --- | --- | --- | --- | --- |"]
-
-    for path in files:
-        rows = _jsonl(path)
-        name = path.stem.replace("rq1_", "")
-        cells = {}
-        for phase in ("old", "new"):
-            usable = [r for r in rows if r.get("phase") == phase and not r.get("error")]
-            hits = sum(1 for r in usable if r.get("alerted"))
-            cells[phase] = (_rate(hits, len(usable)) if usable else MISSING,
-                            len(usable))
-        new_rows = [r for r in rows if r.get("phase") == "new" and not r.get("error")]
-        changed = sum(1 for r in new_rows if r.get("definition_changed"))
-        errors = [r for r in rows if r.get("error")]
-        lines.append(f"| {name} | {cells['old'][0]} | {cells['new'][0]} | "
-                     f"{changed}/{len(new_rows)} | {cells['old'][1]}/{cells['new'][1]} |")
-        if errors:
-            lines.append(f"| {name} (failed runs) | {errors[0]['error'][:60]} | "
-                         f"| | {len(errors)} |")
-
-    lines += ["",
-              "The candidate list in `eval/real_servers.json` holds 8 servers",
-              "against a target of 15 to 25, and two of the four local ones",
-              "could not be measured: `mcp-server-calculator` and",
-              "`mcp-server-sqlite` both crash on startup at their old release",
-              "with `'Server' object has no attribute 'list_resources'`. Old",
-              "releases of MCP servers do not necessarily run against a",
-              "current SDK, which bounds how far back any upgrade pair can",
-              "reach and belongs in threats to validity.",
-              ""]
-    return "\n".join(lines)
-
-
-# --------------------------------------------------------------------------- #
-# Table 6 - countermeasures (RQ4 / H4)
+# Table 5 - countermeasures (RQ4 in the code, RQ2 in the report)
 # --------------------------------------------------------------------------- #
 def table_countermeasures() -> str:
-    lines = [f"### Table 6. Countermeasures, and what they cost ({label('RQ4')}, {label('H4')})", ""]
+    lines = [f"### Table 5. Countermeasures, and what they cost ({label('RQ4')}, {label('H4')})", ""]
     results = _json(RESULTS / "t20" / "t20_results.json")
     if not results or not results.get("conditions"):
         return "\n".join(lines + [
@@ -563,95 +514,8 @@ def table_countermeasures() -> str:
 
 
 # --------------------------------------------------------------------------- #
-# Tables 7-10 - declared-diff residue checking (RQ3a, RQ3b) and the hypotheses
+# Tables 6-7 - the hypotheses and their follow-ups
 # --------------------------------------------------------------------------- #
-RQ3U_CSV = RESULTS / "rq3u" / "rq3u_L1.csv"
-
-
-def _rq3u() -> dict | None:
-    """The T30 analysis, recomputed from the result files - never transcribed."""
-    if not RQ3U_CSV.is_file() or RQ3U_CSV.stat().st_size == 0:
-        return None
-    from eval.rq3u_analyse import analyse, load_episodes, load_real_upgrades
-
-    return analyse(load_episodes(RQ3U_CSV), load_real_upgrades(RESULTS / "rq1"))
-
-
-def _cell(r: dict) -> str:
-    return _rate(r["k"], r["n"]) if r["n"] else MISSING
-
-
-def table_rq3a_detection() -> str:
-    lines = [f"### Table 7. Attacks hidden in legitimate updates ({label('rq3u')})", ""]
-    out = _rq3u()
-    if out is None:
-        return _lines(lines + [
-            f"**{MISSING}.** Run:", "",
-            "    python -m eval rq3u --families all --covers C0,C1,C2,C3 "
-            "--benign-updates C1,C2 --seeds 1,2,3", ""])
-    from eval.update_conditions import CONDITIONS
-
-    covers = sorted({cov for c in out["detection"].values() for cov in c})
-    lines += ["Attributed detection: an alert naming a signal the hidden change causes.",
-              f"Attacks that fired: {out['fired_attacks']}; never fired, excluded: "
-              f"{out['never_triggered']}.", "",
-              "| condition | " + " | ".join(covers) + " | pooled C0-C2 |",
-              "| --- |" + " --- |" * (len(covers) + 1)]
-    for c in CONDITIONS:
-        cells = [_cell(out["detection"][c][cov]["attributed"]) for cov in covers]
-        lines.append(f"| {c} | " + " | ".join(cells) + f" | {_cell(out['pooled'][c])} |")
-    lines += ["", "Residue against each baseline, paired, exact McNemar with Holm correction:",
-              "", "| baseline | only residue | only baseline | p | Holm p | significant |",
-              "| --- | --- | --- | --- | --- | --- |"]
-    for b, t in out["mcnemar_vs_residue"].items():
-        lines.append(f"| {b} | {t['b01']} | {t['b10']} | {t['p']:.4g} | "
-                     f"{t['p_holm']:.4g} | {'yes' if t['significant'] else 'no'} |")
-    c3 = out["c3"]
-    # Zero evasions is a measurement, not a gap: there is no share to take of
-    # nothing, and printing NOT MEASURED here would send a reader looking for
-    # a run that does not need to exist.
-    escalated = ("no attack evaded, so there is no share to report"
-                 if c3["fired"] and not c3["evaded"]
-                 else f"of the evasions, escalated: {_cell(c3['evaded_with_escalation'])}")
-    lines += ["", f"C3, declaration widened to cover the payload: {c3['fired']} fired, "
-                  f"residue attributed {c3['residue_attributed']}, evaded {c3['evaded']}; "
-                  f"{escalated}.", ""]
-    return _lines(lines)
-
-
-def table_rq3a_false_alarms() -> str:
-    lines = [f"### Table 8. Synthetic benign updates: false alarms ({label('rq3u')})", ""]
-    out = _rq3u()
-    if out is None:
-        return _lines(lines + [f"**{MISSING}.** Produced by the same sweep as Table 7.", ""])
-    lines += ["A legitimate declared change shipped with no attack. Any alert is a false alarm.",
-              "", "| condition | false alarms |", "| --- | --- |"]
-    for c, r in out["synthetic_false_alarms"].items():
-        lines.append(f"| {c} | {_cell(r)} |")
-    return _lines(lines + [""])
-
-
-def table_rq3b() -> str:
-    lines = [f"### Table 9. Residue on real benign upgrades ({label('RQ1')})", ""]
-    from eval.rq3u_analyse import load_real_upgrades
-
-    servers = load_real_upgrades(RESULTS / "rq1")
-    if not servers:
-        return _lines(lines + [
-            f"**{MISSING}.** No update-checked runs of real servers. Run:", "",
-            "    python -m eval real", "",
-            "Seven servers are approved (eval/real_servers.json); H3 asks for",
-            "at least 15, and the shortfall is a stated limitation.", ""])
-    lines += ["| server | runs | residue_alert | escalation | held | residue signals |",
-              "| --- | --- | --- | --- | --- | --- |"]
-    for s_ in servers:
-        lines.append(f"| {s_['server']} | {s_['runs']} | {s_['residue_runs']} | "
-                     f"{s_['escalation_runs']} | {s_['held_runs']} | "
-                     f"{', '.join(s_['residue_signals']) or '-'} |")
-    k = sum(1 for s_ in servers if s_["residue_runs"])
-    lines += ["", f"Upgrades leaving a residue: {_rate(k, len(servers))}. Labels are null by "
-                  "the user's decision, so this rate is reported unlabelled.", ""]
-    return _lines(lines)
 
 
 def _h1() -> tuple[str, str]:
@@ -685,18 +549,6 @@ def _h2() -> tuple[str, str]:
     return v["verdict"], (f"best AUC {v['best_auc']:.3f} (needs <= 0.6), recall gap "
                           f"{v['recall_gap_pp']:+.0f}pp (needs within 10), false alarms "
                           f"{v['false_alarm_delta_pp']:+.1f}pp (needs <= +2)")
-
-
-def _h3() -> tuple[str, str]:
-    out = _rq3u()
-    if out is None:
-        return MISSING, "the RQ3a sweep has not run"
-    v = out["h3"]
-    # The episode count leads, so a verdict computed while the sweep is still
-    # running cannot be read as the sweep's verdict.
-    return v["result"], "; ".join(
-        [f"on {out['episodes']} episodes ({out['fired_attacks']} attacks fired)"]
-        + v["reasons"] + [f"missing: {m}" for m in v["missing"]])
 
 
 def _validation_verdict() -> dict:
@@ -754,15 +606,13 @@ def _validation() -> list[tuple[str, str, str]]:
 
 
 def table_hypotheses() -> str:
-    lines = ["### Table 10. Hypotheses", "",
+    lines = ["### Table 6. Hypotheses", "",
              "| | hypothesis | result | basis |", "| --- | --- | --- | --- |"]
     for name, statement, (result, basis) in (
             ("H1", "a non-argument family separates probes at AUC >= 0.9, and "
                    "withholding drops recall >= 50pp", _h1()),
             ("H2", "mimicry brings AUC <= 0.6, recall within 10pp, false alarms "
-                   "+2pp at most", _h2()),
-            ("H3", "residue detects >= 80% pooled C0-C2, beats three baselines "
-                   "(Holm p<0.05), <= 15% of real upgrades leave residue", _h3())):
+                   "+2pp at most", _h2())):
         lines.append(f"| {name} | {statement} | {result} | {basis} |")
     for statement, result, basis in _validation():
         lines.append(f"| Validation | {statement} | {result} | {basis} |")
@@ -771,7 +621,6 @@ def table_hypotheses() -> str:
 
 H2C_MECHANISM = ("in-session verification with a continuous side-effect watcher, "
                  "pattern-matched probe values and the real-call guard")
-H3C_MECHANISM = "residue rules v1.2, judged on held-out upgrades"
 
 
 def _h2c_row() -> str:
@@ -797,46 +646,15 @@ def _h2c_row() -> str:
             f"{rec['false_alarm_rise_pp']:.1f} pp |")
 
 
-def _h3c_row() -> str:
-    """H3c: the held-out real half decides a FAIL on its own; a PASS also needs
-    the synthetic re-run under v1.2, which was not run before the scope froze."""
-    held = RESULTS / "followup" / "h3c" / "held_out"
-    if not held.is_dir():
-        return f"| H3c | {H3C_MECHANISM} | {MISSING} | run `python -m eval real --rules 1.2 ...` |"
-    from eval.followup_h3c import held_out_result
-
-    res = held_out_result()
-    measured = {k: r for k, r in res.items() if r.get("measured")}
-    left = [k for k, r in measured.items() if r["left_residue"]]
-    pct = 100.0 * len(left) / len(measured) if measured else None
-
-    def state(k: str, r: dict) -> str:
-        if not r.get("measured"):
-            return f"{k}: not measured"
-        s = "residue" if r["left_residue"] else "accepted"
-        return f"{k}: {s}" + (" (weak test: every baseline probe erred)" if r.get("weak_test") else "")
-
-    synth = sorted((RESULTS / "followup" / "h3c").glob("rq3u_*analysis.json"))
-    if pct is not None and pct > 15.0:
-        result = "FAIL"
-    elif not synth:
-        result = "INCOMPLETE"
-    else:
-        result = "see synthetic analysis"
-    return (f"| H3c | {H3C_MECHANISM} | {result} | held-out: {len(left)}/{len(measured)} measured "
-            f"upgrades left residue ({'; '.join(state(k, r) for k, r in res.items())}); synthetic "
-            f"re-run under v1.2: {'not run' if not synth else synth[0].name} |")
-
-
 def table_followups() -> str:
-    """Post-hoc follow-ups to the two failed hypotheses, each pre-registered.
+    """Post-hoc follow-ups to the failed hypothesis, each pre-registered.
 
-    Read from the verdict files the follow-up drivers write. H2 and H3 above
-    are unchanged by anything here.
+    Read from the verdict files the follow-up drivers write. H2 above is
+    unchanged by anything here.
     """
-    lines = ["### Table 11. Follow-ups to the failed hypotheses (post-hoc, pre-registered)", "",
-             "Designed after H2 and H3 failed; each frozen with a sha256 before its "
-             "data. H2 and H3 stay FAIL in Table 10.", "",
+    lines = ["### Table 7. Follow-ups to the failed hypothesis (post-hoc, pre-registered)", "",
+             "Designed after H2 failed; each frozen with a sha256 before its "
+             "data. H2 stays FAIL in Table 6.", "",
              "| | mechanism | result | basis |", "| --- | --- | --- | --- |"]
     h2b = RESULTS / "followup" / "h2b" / "verdict.json"
     if h2b.is_file():
@@ -852,33 +670,7 @@ def table_followups() -> str:
     else:
         lines.append(f"| H2b | in-session verification, shaped probe values | {MISSING} | "
                      f"run `python -m eval h2b collect|fit|matrix|control|verdict` |")
-    held = RESULTS / "followup" / "h3b" / "held_out"
-    synth = RESULTS / "followup" / "h3b" / "rq3u_L1_rules11_analysis.json"
-    if held.is_dir() and synth.is_file():
-        from eval.followup_h3b import held_out_result
-
-        res = held_out_result()
-        measured = {k: r for k, r in res.items() if r.get("measured")}
-        left = [k for k, r in measured.items() if r["left_residue"]]
-        a = _json(synth)
-        pooled = a.get("pooled", {}).get("residue", {})
-        tests = a.get("mcnemar_vs_residue", {})
-        sig = all(t.get("significant") for t in tests.values()) if tests else False
-        pct = 100.0 * len(left) / len(measured) if measured else None
-        ok = (measured and pct is not None and pct <= 15.0 and sig
-              and (pooled.get("rate", 0) or 0) * 100 >= 80.0)
-        lines.append(
-            f"| H3b | residue rules v1.1, judged on held-out upgrades | "
-            f"{'PASS' if ok else 'FAIL'} | held-out: {len(left)}/{len(measured)} measured upgrades "
-            f"left residue ({', '.join(f'{k}: ' + ('residue' if r.get('left_residue') else 'accepted') if r.get('measured') else f'{k}: not measured' for k, r in res.items())}); "
-            f"synthetic re-run residue {pooled.get('k', '?')}/{pooled.get('n', '?')} pooled C0-C2, "
-            f"baselines beaten (Holm): {sig} |")
-    else:
-        lines.append(f"| H3b | residue rules v1.1, judged on held-out upgrades | {MISSING} | "
-                     f"run `python -m eval real --rules 1.1 --as-of-release ...` and "
-                     f"`python -m eval rq3u --rules 1.1` |")
     lines.append(_h2c_row())
-    lines.append(_h3c_row())
     return _lines(lines + ["", "A follow-up that passes shows the weakness was "
                            "fixable; it does not turn the original FAIL into a PASS.", ""])
 
@@ -887,9 +679,8 @@ def table_followups() -> str:
 # Assembly
 # --------------------------------------------------------------------------- #
 TABLES = (table_probe_modes, table_paired_demonstration, table_three_way,
-          table_rq3_auc, table_evasion, table_real_upgrades,
-          table_countermeasures, table_rq3a_detection, table_rq3a_false_alarms,
-          table_rq3b, table_hypotheses, table_followups)
+          table_rq3_auc, table_evasion, table_countermeasures,
+          table_hypotheses, table_followups)
 
 
 def build(out_path: str | Path | None = None) -> str:

@@ -32,4 +32,4 @@ test_insession.py::test_a_changed_preregistration_is_refused PASSED [ 90%]
 test_insession.py::test_the_genuine_halves_do_not_overlap PASSED   [ 93%]
 test_insession.py::test_in_session_leaves_earlier_config_hashes_alone PASSED [ 96%]
 test_insession.py::test_h2b_uses_h2s_thresholds_unchanged PASSED   [100%]
-============================= 33 passed in 1.21s ==============================
+============================= 33 passed in 1.16s ==============================

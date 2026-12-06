@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased: one research gap (branch `gap1-focus`, 2026-12-06)
+
+The project now addresses one research gap: probes a malicious server can
+recognise. Update checking (the former Gap 2) is removed from the product,
+the attack server, the evaluation and the documentation. The two-gap version
+stays on `main` and `gap2-residue`, and its results stay in the git history.
+No Gap 1 result changes, and no frozen file is edited.
+
+* Product: `verify --update-check`, residue rules (`residue.py`), the
+  declaration differ (`declared_diff.py`) and the dashboard's update panel
+  are removed. The workflow is approve, protect, re-check, respond.
+* Attack server: releases `v1n`/`v2` and covers `C0`-`C3` are removed. It
+  always advertises the definitions every result was measured against (hash
+  `6805aff88dcf676e`, still checked by `attacker selftest`). Menu tests 9-12
+  are removed; tests 1-8 are unchanged. Scenario files that still carry
+  `release` or `cover` load as before, with those keys ignored.
+* Evaluation: the update sweep (`rq3u`), the real-upgrade runs (`real`), H3b
+  and H3c are removed with their result folders (`rq1/`, `rq3u/`,
+  `followup/h3b/`, `followup/h3c/`). `real_envs.py` and `real_servers.json`
+  stay: they hold the approved real-server list and build their environments.
+  The 17 update columns leave `ExperimentRow`; results files written before
+  this still carry them, empty, and stay readable and resumable.
+* `tables.md` is regenerated: Tables 1-7, H1 and H2 with their follow-ups,
+  and the validation claims.
+
 ## Housekeeping after 1.1.0 (2026-11-20 to 2026-11-24)
 
 No change to detection, scoring or any measured result.

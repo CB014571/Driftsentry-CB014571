@@ -14,14 +14,13 @@ DS = Path(r"F:\fyp project\Driftsentry")
 OUT = Path(__file__).resolve().parent.parent / "Tests"
 AREAS = [
     ("Scoring and drift signals", ("scorer", "determinism", "redact", "variance", "family_band",
-                                   "coverage_and_fielddrift", "observed_definitions")),
+                                   "coverage_and_fielddrift")),
     ("Probes: generation, keying, safety", ("probe", "safety_policy", "subsampling", "only_tools")),
-    ("Proxy, injector, in-session, guard (Gap 1)", ("proxy", "injector", "insession", "h2c",
+    ("Proxy, injector, in-session, guard", ("proxy", "injector", "insession", "h2c",
                                                    "host_mimicry", "traffic_mimicry", "launch_parity")),
-    ("Update checking and residue rules (Gap 2)", ("declared_diff", "residue", "rules_v1", "update_conditions")),
     ("Passive monitoring and calibration", ("passive", "calibration", "per_tool")),
     ("Adversary and recogniser", ("attacker", "l6_attacker", "rq3_distinguish", "agent", "replay")),
-    ("Evaluation integrity and statistics", ("rq3_dataset", "stats", "tables", "rq3u_analyse", "conditions",
+    ("Evaluation integrity and statistics", ("rq3_dataset", "stats", "tables", "conditions",
                                             "detectors", "hardening", "prereg", "real_")),
     ("Command line and demonstration", ("cli", "demo")),
 ]

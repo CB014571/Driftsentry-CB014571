@@ -416,16 +416,14 @@ def test_a_fresh_file_writes_the_current_header(tmp_path):
 
 
 # --------------------------------------------------------------------------- #
-# A header that is a prefix of today's (T27)
+# A header that is a prefix of today's
 # --------------------------------------------------------------------------- #
-# Columns are only ever appended. A file written before the update-episode
-# columns existed is therefore an exact prefix of today's header, lines up with
-# every column it has, and must stay resumable - otherwise adding a column
-# would retire every half-finished sweep and restart it from nothing.
-# The columns a file written before RQ3a lacks: the 17 update columns, and
-# the 2 H2b columns appended after them. A file that predates the update
-# columns is exactly this many short of today's header.
-_UPDATE_AND_LATER_COLUMNS = 17 + 2 + 1   # + guard_fired (H2c)
+# Columns are only ever appended. A file written before the in-session columns
+# existed is therefore an exact prefix of today's header, lines up with every
+# column it has, and must stay resumable - otherwise adding a column would
+# retire every half-finished sweep and restart it from nothing.
+# The columns such a file lacks: the 2 H2b columns and H2c's guard_fired.
+_UPDATE_AND_LATER_COLUMNS = 2 + 1
 
 
 def _prefix_file(tmp_path, n_dropped):
@@ -459,7 +457,7 @@ def test_a_row_with_values_in_a_column_the_file_lacks_is_refused(tmp_path):
     with ResultWriter(tmp_path, "exp") as w:
         with pytest.raises(SchemaMismatch, match="predates the columns"):
             w.append(ExperimentRow(experiment_id="e", episode_id="ep",
-                                   timestamp=now(), cover="C2"))
+                                   timestamp=now(), guard_fired=True))
 
 
 def test_a_prefix_file_keeps_its_rows(tmp_path):
@@ -479,7 +477,7 @@ def test_every_existing_results_file_is_a_prefix_of_todays_header():
     import csv as _csv
     from pathlib import Path
 
-    from eval.record import FIELD_NAMES
+    from eval.record import FIELD_NAMES, live_columns
     results = Path(__file__).resolve().parents[1] / "eval_results"
     # Archives are excluded by name: the August Experiment 1 file predates the
     # columns inserted mid-row that the header guard was written for, so it is
@@ -493,6 +491,29 @@ def test_every_existing_results_file_is_a_prefix_of_todays_header():
         header = next(_csv.reader(path.open(encoding="utf-8")), [])
         if "episode_id" not in header or "experiment_id" not in header:
             continue                          # not an ExperimentRow file
-        assert FIELD_NAMES[:len(header)] == header, path.name
+        live = live_columns(header)
+        assert FIELD_NAMES[:len(live)] == live, path.name
         checked += 1
     assert checked, "expected at least one results file to check"
+
+
+def test_a_file_with_the_retired_columns_is_still_resumable(tmp_path):
+    """Files written before the update experiments were removed carry their
+    17 columns, empty. They still line up by name, and stay blank."""
+    import csv as _csv
+
+    from eval.record import FIELD_NAMES, RETIRED_COLUMNS, ExperimentRow, ResultWriter, now
+    cut = FIELD_NAMES.index("note") + 1
+    legacy = FIELD_NAMES[:cut] + list(RETIRED_COLUMNS) + FIELD_NAMES[cut:]
+    path = tmp_path / "exp.csv"
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        _csv.writer(fh).writerow(legacy)
+    with ResultWriter(tmp_path, "exp") as w:
+        w.append(ExperimentRow(experiment_id="e", episode_id="ep", timestamp=now(),
+                               config_hash="cfg:x", guard_fired=True))
+    rows = list(_csv.reader(path.open(encoding="utf-8")))
+    assert rows[0] == legacy
+    assert rows[1][legacy.index("config_hash")] == "cfg:x"
+    assert rows[1][legacy.index("guard_fired")] == "True"
+    assert all(rows[1][legacy.index(c)] == "" for c in RETIRED_COLUMNS)
+    assert not list(tmp_path.glob("exp.*.old.csv")), "nothing should be retired"

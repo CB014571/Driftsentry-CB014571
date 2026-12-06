@@ -116,40 +116,11 @@ class ExperimentRow:
     config_hash: str = ""
     note: str = ""
 
-    # -- update episodes (T27, RQ3a) --------------------------------------
-    #
-    # Appended after every existing column, never inserted, so a results file
-    # written before these existed is an exact prefix of this header and can
-    # still be resumed (see ResultWriter). Empty on every non-update row.
-    release: str = ""                # the release verified: v2 for an update
-    cover: str = ""                  # C0-C3
-    declared_changes: str = ""       # DeclaredDiff.to_dict() as JSON
-    residue_verdict: str = ""        # accepted | residue_alert | escalation | held_for_review
-    residue_signals: str = ""        # residue signal names, comma-separated
-    escalations: str = ""            # tool:escalation, comma-separated
-    held_for_review: int = 0
-
-    # The SAME re-probe scored five ways. H3 compares these, so they must
-    # come from one measurement: separate runs would make the comparison
-    # unpaired and discard what McNemar needs. "alert" is any alert;
-    # "attributed" is an alert on the attacked tool naming a signal the
-    # attack causes, which is what H3 counts.
-    alert_accept_rebaseline: bool = False
-    attributed_accept_rebaseline: bool = False
-    alert_refuse_all: bool = False
-    attributed_refuse_all: bool = False
-    alert_definition_diff: bool = False
-    attributed_definition_diff: bool = False
-    alert_new_host_only: bool = False
-    attributed_new_host_only: bool = False
-    alert_residue: bool = False
-    attributed_residue: bool = False
-
     # H2b, in-session verification only (-1 otherwise): attacker events whose
     # timestamp falls inside a probe call, and inside a genuine call. A
     # detection counts as probe-earned only when the first is above zero.
-    # Appended LAST, like every column before them, so every existing results
-    # file stays a prefix of this header and can still be resumed.
+    # Appended LAST, like every column before them, so a results file written
+    # before them stays a prefix of this header and can still be resumed.
     probe_window_events: int = -1
     genuine_window_events: int = -1
     # H2c: whether the real-call guard contributed an alert this cycle.
@@ -160,6 +131,28 @@ class ExperimentRow:
 
 
 FIELD_NAMES = [f.name for f in fields(ExperimentRow)]
+
+# Columns of the update-episode experiments, removed when the project
+# narrowed to one research gap (6 Dec 2026). Every results file written
+# before then carries them, empty on every row the remaining experiments
+# wrote. Such a file still lines up with today's header once these are set
+# aside, and stays resumable: the writer fills columns BY NAME, so these are
+# simply left blank. The files themselves are evidence and are never
+# rewritten to drop them.
+RETIRED_COLUMNS = (
+    "release", "cover", "declared_changes", "residue_verdict", "residue_signals",
+    "escalations", "held_for_review",
+    "alert_accept_rebaseline", "attributed_accept_rebaseline",
+    "alert_refuse_all", "attributed_refuse_all",
+    "alert_definition_diff", "attributed_definition_diff",
+    "alert_new_host_only", "attributed_new_host_only",
+    "alert_residue", "attributed_residue",
+)
+
+
+def live_columns(header: list[str]) -> list[str]:
+    """A results file's header without the retired columns."""
+    return [c for c in header if c not in RETIRED_COLUMNS]
 
 # Each column's default, so a writer can tell whether a row carries anything
 # in a column an older file does not have.
@@ -284,7 +277,7 @@ class ResultWriter:
         still evidence of whatever run produced them.
 
         One mismatch is safe, and is accepted: an older file whose header is
-        an exact PREFIX of today's. Columns are only ever appended (T27), so
+        an exact PREFIX of today's. Columns are only ever appended, so
         such a file lines up with every column it has, and the rows going into
         it leave the newer columns at their defaults - append() refuses any
         row that does not. Without this, adding a column would retire every
@@ -295,11 +288,13 @@ class ResultWriter:
             existing = next(csv.reader(handle), [])
         if existing == FIELD_NAMES:
             return FIELD_NAMES
-        if existing and FIELD_NAMES[:len(existing)] == existing:
+        live = live_columns(existing)
+        if live and FIELD_NAMES[:len(live)] == live:
             return existing
 
         missing = [f for f in FIELD_NAMES if f not in existing]
-        extra_cols = [f for f in existing if f not in FIELD_NAMES]
+        extra_cols = [f for f in existing
+                      if f not in FIELD_NAMES and f not in RETIRED_COLUMNS]
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
         retired = self.csv_path.with_name(f"{self.csv_path.stem}.{stamp}.old.csv")
         self.csv_path.rename(retired)
@@ -323,7 +318,7 @@ class ResultWriter:
             raise SchemaMismatch(
                 f"{self.csv_path.name} predates the columns {carried}, and this "
                 f"row has values in them. Writing it would lose those values "
-                f"silently; write update episodes to a results file of their own.")
+                f"silently; write these rows to a results file of their own.")
         self._writer.writerow(data)
         self._csv_handle.flush()
         payload = dict(data)

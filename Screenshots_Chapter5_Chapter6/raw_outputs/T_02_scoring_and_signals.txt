@@ -37,4 +37,4 @@ test_redact.py::test_non_string_and_empty_arguments_are_safe[args4] PASSED [ 92%
 test_redact.py::test_longest_value_is_substituted_first PASSED     [ 94%]
 test_redact.py::test_echo_ratio_reflects_how_much_was_input PASSED [ 97%]
 test_redact.py::test_minimum_value_length_is_conservative PASSED   [100%]
-============================= 38 passed in 0.68s ==============================
+============================= 38 passed in 0.61s ==============================

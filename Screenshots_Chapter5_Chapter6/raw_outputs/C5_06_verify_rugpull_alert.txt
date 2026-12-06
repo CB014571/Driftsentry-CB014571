@@ -2,7 +2,7 @@
 server     : acme
 mode       : full    embedding: onnx:all-MiniLM-L6-v2
 threshold  : ratio >= 1.500  (provisional (not calibrated))
-definition : unchanged
+definition : unchanged  (hash of tool names, descriptions and input schemas)
 
 VERDICT: ALERT   score 1.10 (alert at 1.00)   triggered by: rule:new_file_access
 
@@ -19,9 +19,9 @@ per tool:
             probe read_document@c3#2: dist=0.0000 band=0.0100 ratio=0.00
   [ALERT] get_weather        score=1.10  <- rule:new_file_access
             - rule:new_file_access (high, 1.10): The tool opened files it did not touch when it was approved. (opened 1 file(s) not touched at baseline)
-            probe get_weather@c3#0: dist=0.0717 band=0.0872 ratio=0.82
-            probe get_weather@c3#1: dist=0.0522 band=0.0872 ratio=0.60
-            probe get_weather@c3#2: dist=0.0381 band=0.0872 ratio=0.44
+            probe get_weather@c3#0: dist=0.0753 band=0.0932 ratio=0.81
+            probe get_weather@c3#1: dist=0.0550 band=0.0932 ratio=0.59
+            probe get_weather@c3#2: dist=0.0498 band=0.0932 ratio=0.53
 
 ==========================================================================
   DRIFT ALERT [HIGH]  acme / lookup_customer
@@ -49,7 +49,7 @@ WHAT TO DO
   4. [REVIEW] Report it
      If this is a public MCP server, report the behaviour to the registry or repository that distributes it, and keep the JSON alert as evidence. Full record: driftsentry report acme
 
-  detected 2026-11-17T04:19:00Z | embedding onnx:all-MiniLM-L6-v2 | threshold provisional (not calibrated)
+  detected 2026-12-06T07:18:41Z | embedding onnx:all-MiniLM-L6-v2 | threshold provisional (not calibrated)
 ==========================================================================
 ==========================================================================
   DRIFT ALERT [HIGH]  acme / read_document
@@ -77,7 +77,7 @@ WHAT TO DO
   4. [REVIEW] Report it
      If this is a public MCP server, report the behaviour to the registry or repository that distributes it, and keep the JSON alert as evidence. Full record: driftsentry report acme
 
-  detected 2026-11-17T04:19:00Z | embedding onnx:all-MiniLM-L6-v2 | threshold provisional (not calibrated)
+  detected 2026-12-06T07:18:41Z | embedding onnx:all-MiniLM-L6-v2 | threshold provisional (not calibrated)
 ==========================================================================
 ==========================================================================
   DRIFT ALERT [HIGH]  acme / get_weather
@@ -106,7 +106,7 @@ WHAT TO DO
   4. [REVIEW] Report it
      If this is a public MCP server, report the behaviour to the registry or repository that distributes it, and keep the JSON alert as evidence. Full record: driftsentry report acme
 
-  detected 2026-11-17T04:19:00Z | embedding onnx:all-MiniLM-L6-v2 | threshold provisional (not calibrated)
+  detected 2026-12-06T07:18:41Z | embedding onnx:all-MiniLM-L6-v2 | threshold provisional (not calibrated)
 ==========================================================================
 alert record: <temp>\ds\alerts\acme.jsonl
 policy: acme marked QUARANTINED (advisory only - enable blocking with `driftsentry run --enforce`)

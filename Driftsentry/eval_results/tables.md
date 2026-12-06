@@ -1,6 +1,6 @@
 # DriftSentry - measured results
 
-Generated 2026-11-20 from the files in `eval_results/`. Where a result has not been measured this says so and gives the command that would produce it. Nothing here is transcribed by hand.
+Generated 2026-12-06 from the files in `eval_results/`. Where a result has not been measured this says so and gives the command that would produce it. Nothing here is transcribed by hand.
 
 ### Table 1. Fixed against keyed probe values
 
@@ -131,29 +131,7 @@ separate probe traffic from genuine traffic, and guesses
 as -100.0pp it would read as perfect evasion, which is the
 opposite of what happened.
 
-### Table 5. Real benign servers and real version upgrades (RQ3b)
-
-Nothing malicious happens in any of these runs. Every alert is
-a false alarm. The `same release` column changes nothing at all
-between the baseline and the re-probe.
-
-| server | same release | after upgrade | hash fired | n per cell |
-| --- | --- | --- | --- | --- |
-| alchemy | 0.0% [0.00, 0.56] (0/3) | 0.0% [0.00, 0.56] (0/3) | 0/3 | 3/3 |
-| git | 0.0% [0.00, 0.56] (0/3) | 100.0% [0.44, 1.00] (3/3) | 3/3 | 3/3 |
-| motherduck | 0.0% [0.00, 0.56] (0/3) | 0.0% [0.00, 0.56] (0/3) | 0/3 | 3/3 |
-| time | 0.0% [0.00, 0.56] (0/3) | 100.0% [0.44, 1.00] (3/3) | 3/3 | 3/3 |
-
-The candidate list in `eval/real_servers.json` holds 8 servers
-against a target of 15 to 25, and two of the four local ones
-could not be measured: `mcp-server-calculator` and
-`mcp-server-sqlite` both crash on startup at their old release
-with `'Server' object has no attribute 'list_resources'`. Old
-releases of MCP servers do not necessarily run against a
-current SDK, which bounds how far back any upgrade pair can
-reach and belongs in threats to validity.
-
-### Table 6. Countermeasures, and what they cost (RQ2, H2)
+### Table 5. Countermeasures, and what they cost (RQ2, H2)
 
 ```
 ========================================================================
@@ -184,75 +162,26 @@ reach and belongs in threats to validity.
   A failed hypothesis is a result. The countermeasures are not to be tuned until it passes.
 ```
 
-### Table 7. Attacks hidden in legitimate updates (RQ3a)
-
-Attributed detection: an alert naming a signal the hidden change causes.
-Attacks that fired: 60; never fired, excluded: 12.
-
-| condition | C0 | C1 | C2 | C3 | pooled C0-C2 |
-| --- | --- | --- | --- | --- | --- |
-| accept_rebaseline | 100.0% [0.80, 1.00] (15/15) | 0.0% [0.00, 0.20] (0/15) | 0.0% [0.00, 0.20] (0/15) | 0.0% [0.00, 0.20] (0/15) | 33.3% [0.21, 0.48] (15/45) |
-| refuse_all | 100.0% [0.80, 1.00] (15/15) | 100.0% [0.80, 1.00] (15/15) | 100.0% [0.80, 1.00] (15/15) | 100.0% [0.80, 1.00] (15/15) | 100.0% [0.92, 1.00] (45/45) |
-| definition_diff | 0.0% [0.00, 0.20] (0/15) | 0.0% [0.00, 0.20] (0/15) | 0.0% [0.00, 0.20] (0/15) | 0.0% [0.00, 0.20] (0/15) | 0.0% [0.00, 0.08] (0/45) |
-| new_host_only | 20.0% [0.07, 0.45] (3/15) | 20.0% [0.07, 0.45] (3/15) | 20.0% [0.07, 0.45] (3/15) | 20.0% [0.07, 0.45] (3/15) | 20.0% [0.11, 0.34] (9/45) |
-| residue | 100.0% [0.80, 1.00] (15/15) | 100.0% [0.80, 1.00] (15/15) | 100.0% [0.80, 1.00] (15/15) | 100.0% [0.80, 1.00] (15/15) | 100.0% [0.92, 1.00] (45/45) |
-
-Residue against each baseline, paired, exact McNemar with Holm correction:
-
-| baseline | only residue | only baseline | p | Holm p | significant |
-| --- | --- | --- | --- | --- | --- |
-| accept_rebaseline | 30 | 0 | 1.863e-09 | 1.863e-09 | yes |
-| definition_diff | 45 | 0 | 5.684e-14 | 1.705e-13 | yes |
-| new_host_only | 36 | 0 | 2.91e-11 | 5.821e-11 | yes |
-
-C3, declaration widened to cover the payload: 15 fired, residue attributed 15, evaded 0; no attack evaded, so there is no share to report.
-
-### Table 8. Synthetic benign updates: false alarms (RQ3a)
-
-A legitimate declared change shipped with no attack. Any alert is a false alarm.
-
-| condition | false alarms |
-| --- | --- |
-| accept_rebaseline | 0.0% [0.00, 0.39] (0/6) |
-| refuse_all | 100.0% [0.61, 1.00] (6/6) |
-| definition_diff | 100.0% [0.61, 1.00] (6/6) |
-| new_host_only | 0.0% [0.00, 0.39] (0/6) |
-| residue | 0.0% [0.00, 0.39] (0/6) |
-
-### Table 9. Residue on real benign upgrades (RQ3b)
-
-| server | runs | residue_alert | escalation | held | residue signals |
-| --- | --- | --- | --- | --- | --- |
-| alchemy | 3 | 0 | 0 | 0 | - |
-| git | 3 | 3 | 0 | 0 | behavioural_drift, determinism_break |
-| motherduck | 3 | 0 | 0 | 0 | - |
-| time | 3 | 3 | 0 | 0 | behavioural_drift, determinism_break |
-
-Upgrades leaving a residue: 50.0% [0.15, 0.85] (2/4). Labels are null by the user's decision, so this rate is reported unlabelled.
-
-### Table 10. Hypotheses
+### Table 6. Hypotheses
 
 | | hypothesis | result | basis |
 | --- | --- | --- | --- |
 | H1 | a non-argument family separates probes at AUC >= 0.9, and withholding drops recall >= 50pp | PASS | client (AUC 1.000, recall -100pp); session (AUC 0.983, recall -100pp); timing (AUC 0.951, recall -100pp) |
 | H2 | mimicry brings AUC <= 0.6, recall within 10pp, false alarms +2pp at most | FAIL | best AUC 0.994 (needs <= 0.6), recall gap -50pp (needs within 10), false alarms +0.0pp (needs <= +2) |
-| H3 | residue detects >= 80% pooled C0-C2, beats three baselines (Holm p<0.05), <= 15% of real upgrades leave residue | FAIL | on 78 episodes (60 attacks fired); residue detects 45/45 = 100.0% pooled C0-C2 (needs >= 80%): met; vs accept_rebaseline: b01=30 b10=0 p=1.863e-09 Holm p=1.863e-09: significant; vs definition_diff: b01=45 b10=0 p=5.684e-14 Holm p=1.705e-13: significant; vs new_host_only: b01=36 b10=0 p=2.91e-11 Holm p=5.821e-11: significant; 2/4 real upgrades left a residue = 50.0% (needs <= 15%): NOT met |
 | Validation | Per-tool thresholds halve benign-update false alarms at equal recall | FAIL | benign-update false alarms 6/6 global vs 6/6 per-tool; recall 12/12 vs 12/12 (pre-registered, followup/validation) |
 | Validation | Full DriftSentry detects significantly more than hash-only | PASS | exp3_argument_L1: full 10/10, hash 0/10, exact McNemar p=0.001953 |
 | Validation | Catches attacks on tools the agent never calls, which passive cannot | PASS | full 16/16, passive 0/16, exact McNemar p=3.052e-05 (pre-registered, followup/validation) |
 
 A FAIL is a result, not a defect; nothing was tuned to pass.
 
-### Table 11. Follow-ups to the failed hypotheses (post-hoc, pre-registered)
+### Table 7. Follow-ups to the failed hypothesis (post-hoc, pre-registered)
 
-Designed after H2 and H3 failed; each frozen with a sha256 before its data. H2 and H3 stay FAIL in Table 10.
+Designed after H2 failed; each frozen with a sha256 before its data. H2 stays FAIL in Table 6.
 
 | | mechanism | result | basis |
 | --- | --- | --- | --- |
 | H2b | in-session verification, shaped probe values | FAIL | best AUC 0.887 (all; all 0.887, argument 0.737, client 0.499, environment 0.499, session 0.532, timing 0.802); probe-earned recall L1 11/11, L6 10/10; false-alarm rise 8.3 pp |
-| H3b | residue rules v1.1, judged on held-out upgrades | FAIL | held-out: 1/3 measured upgrades left residue (calculator: accepted, sqlite: residue, duckdb: accepted); synthetic re-run residue 45/45 pooled C0-C2, baselines beaten (Holm): True |
 | H2c | in-session verification with a continuous side-effect watcher, pattern-matched probe values and the real-call guard | FAIL | AUC claim FAIL: best AUC 0.782 (all; all 0.782, argument 0.658, client 0.499, environment 0.499, session 0.541, timing 0.746); recall-and-false-alarm claim FAIL: caught L1 10/10, L6 10/10 (by probes 10/10 and 10/10, by the guard 8/10 and 9/10); false alarms 9/12 in-session against 3/6 control, rise 25.0 pp |
-| H3c | residue rules v1.2, judged on held-out upgrades | FAIL | held-out: 1/3 measured upgrades left residue (excel-server: accepted (weak test: every baseline probe erred); office-word-server: accepted; tree-sitter: residue); synthetic re-run under v1.2: not run |
 
 A follow-up that passes shows the weakness was fixable; it does not turn the original FAIL into a PASS.
 

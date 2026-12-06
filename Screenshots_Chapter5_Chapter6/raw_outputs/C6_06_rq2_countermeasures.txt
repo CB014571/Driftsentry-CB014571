@@ -1,5 +1,5 @@
-> python -m eval tables   (Table 6. of eval_results/tables.md)
-### Table 6. Countermeasures, and what they cost (RQ2, H2)
+> python -m eval tables   (Table 5. of eval_results/tables.md)
+### Table 5. Countermeasures, and what they cost (RQ2, H2)
 
 ```
 ========================================================================

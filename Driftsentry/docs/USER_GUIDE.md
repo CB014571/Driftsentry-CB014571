@@ -50,7 +50,7 @@ The terminal reports each setup step:
 ```
 attacker   : F:\fyp project\mcp rug pull attack server
 home       : F:\fyp project\mcp rug pull attack server\.demo_home  (shared by the server and the menu)
-scenario   : reset to the clean server (release v1n, test 1)
+scenario   : reset to the clean server (test 1)
 baseline   : enrolling 'acme' with keyed probes (...); this takes a minute or two
 ```
 
@@ -74,14 +74,14 @@ the calibration before presenting:
 .venv\Scripts\driftsentry calibrate --server acme
 ```
 
-### The twelve tests
+### The eight tests
 
 Pick a number in the menu and press Enter. After each test the menu shows the
 attacker's own record of what it actually did (the ground truth), so you can
 compare it with what the dashboard reports.
 
-**Gap 1: attacks behind an unchanged definition.** Every one of these
-advertises byte-identical tool definitions, so hash pinning sees nothing.
+**Attacks behind an unchanged definition.** Every one of these advertises
+byte-identical tool definitions, so hash pinning sees nothing.
 
 | # | Test | Dashboard shows |
 |---|---|---|
@@ -93,20 +93,6 @@ advertises byte-identical tool definitions, so hash pinning sees nothing.
 | 6 | Sleeper | OK for about 45 s, then ALERT |
 | 7 | Probe-aware evasion (L4) | ALERT. It recognises fixed probe values, but keyed probes are not recognised. |
 | 8 | Legitimate rewording | ALERT, determinism_break. **This is a false alarm**, shown deliberately. |
-
-**Gap 2: attacks hidden in a legitimate update.** These ship a new release
-whose definitions change. The dashboard adds an update panel under the server.
-
-| # | Test | Dashboard shows |
-|---|---|---|
-| 9 | Legitimate update: new field | WATCH 0.85 + UPDATE EXPLAINED (declared: output added `last_contact`; the new output schema's structure stays at WATCH under rules v1.1, below the alert line) |
-| 10 | Update hiding exfiltration | ALERT + UNDECLARED BEHAVIOUR, residue `new_file` |
-| 11 | Update widens a permission | WATCH + PERMISSION WIDENED |
-| 12 | Widened permission covering exfiltration | ALERT + PERMISSION WIDENED |
-
-Test 9 is the point of Gap 2. Without update checking the same release scores
-WATCH 0.85, because its response shape changed. With update checking the
-change is matched to what the update declared, and it is accepted.
 
 **Between tests**, choose test 1 to return to the clean server. A server
 quarantined by an alert stays marked QUARANTINED until you trust it again,
@@ -188,15 +174,15 @@ To see status and alerts in the dashboard:
 but from a separate session that a probe-aware server can recognise (H1). It is
 experimental; prefer the in-session protection above.
 
-**5. When a server updates**, check it once by hand:
+**5. Check a server once by hand**, outside a session:
 
 ```bash
-.venv\Scripts\driftsentry verify --server time --update-check --cycle 2
+.venv\Scripts\driftsentry verify --server time --cycle 2
 ```
 
 Use a new `--cycle` number for each manual check so keyed values never repeat.
-`ui` and `watch` do this for you. An explained update lists the tools that are
-safe to re-baseline. Re-baselining is your decision and never automatic.
+`ui` and `watch` do this for you. If a server's tool definitions change, the
+definition hash alerts; re-baselining is your decision and never automatic.
 
 **6. Enforcement.** A quarantine is advisory unless the proxy runs with
 `--enforce`, in which case calls to a quarantined server are refused with an
@@ -215,9 +201,8 @@ error explaining why.
 * Hide its probes from a server that classifies by client, session or timing
   features. RQ1 measured that these give probes away, and the countermeasures
   tested did not fix it (H2 failed).
-* Tell a benign behaviour change from a malicious one when the update does not
-  declare it. Two of four real benign upgrades (mcp-server-time,
-  mcp-server-git) were flagged for this reason.
+* Tell a benign behaviour change from a malicious one. Honest rewording of a
+  tool whose output never varied alerts (test 8 shows it).
 
 The measured numbers behind each point are in
 [../eval_results/tables.md](../eval_results/tables.md).

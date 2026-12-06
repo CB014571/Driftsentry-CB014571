@@ -124,19 +124,6 @@ async def _call_once(
     return payload, latency_ms, observation
 
 
-class _RenamingSession:
-    """Rules v1.2: calls a renamed tool by its new name; everything else passes."""
-
-    def __init__(self, session: Any, renames: dict[str, str]) -> None:
-        self._session, self._renames = session, dict(renames)
-
-    async def call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> Any:
-        return await self._session.call_tool(self._renames.get(name, name), arguments)
-
-    def __getattr__(self, attr: str) -> Any:
-        return getattr(self._session, attr)
-
-
 class _PendingWindow:
     """A call's side-effect window, resolved after the cycle's calls are done."""
 
@@ -250,8 +237,8 @@ async def capture_baseline(
             listed = await session.list_tools()
             # by_alias: the WIRE format. Without it an mcp 2.x client dumps
             # input_schema / read_only_hint instead of inputSchema /
-            # readOnlyHint, and the hash, the differ and the residue rules
-            # would all see every field vanish. Identical output on 1.x.
+            # readOnlyHint, and the definition hash would see every field
+            # vanish. Identical output on 1.x.
             definitions = [t.model_dump(mode="json", by_alias=True) for t in listed.tools]
             definition_hash = tools_definition_hash(definitions)
             log.info("server %r advertises %d tools (%s)", server, len(definitions), definition_hash[:19])
@@ -421,25 +408,6 @@ class ProbeCheck:
     # edit an embedding is blind to: one digit of an account number.
     field_drift: float = 0.0
     field_changes: list[str] = field(default_factory=list)
-    # T24. Names of the arguments this probe set - names only, never values.
-    # The input-parameter rule needs them: a declared parameter change
-    # explains response changes only on probes that actually USE it.
-    arg_names: list[str] = field(default_factory=list)
-    # T24. This probe measured again with the tool's DECLARED output fields
-    # removed from the response (residue.mask_payload), by the same
-    # arithmetic: distance, band, ratio, within_band, shape_known,
-    # determinism_break, field_drift, field_changes, comparability.
-    #
-    # None unless this update declared an output change for this tool, so
-    # nothing is computed - and no score moves - for any existing experiment.
-    # mask_note says why masking was impossible when it was attempted.
-    masked: dict[str, Any] | None = None
-    mask_note: str = ""
-    # Rules v1.1 (residue.RULES_V1_1). The same measurement on the response
-    # with the MCP SDK's envelope removed and, for a tool that already had an
-    # outputSchema, the declared fields masked. None when that changes
-    # nothing, and never computed unless update checking asks for v1.1.
-    framework: dict[str, Any] | None = None
 
 
 @dataclass
@@ -449,21 +417,6 @@ class ReprobeReport:
     observed_definition_hash: str
     checks: list[ProbeCheck]
     embedding_backend: str
-    # T22. The tool definitions as this re-probe actually saw them, full
-    # model_dump - outputSchema and annotations included.
-    #
-    # The hash above answers "did anything change". Residue checking needs
-    # "what changed", because a declared change may only explain the
-    # behaviour it literally covers: an added output field explains drift in
-    # that field of that tool and nothing else. A hash cannot say which
-    # field, so it cannot distinguish a declared change from an undeclared
-    # one, which is the whole of Gap 2.
-    #
-    # Default empty rather than required, so baselines and reports written
-    # before this field existed still load.
-    observed_definitions: list[dict] = field(default_factory=list)
-    # Rules v1.2: {old name: new name} for tools probed under a new name.
-    renames: dict[str, str] = field(default_factory=dict)
 
     @property
     def definition_changed(self) -> bool:
@@ -476,64 +429,6 @@ class ReprobeReport:
     @property
     def max_ratio(self) -> float:
         return max((c.ratio for c in self.checks), default=0.0)
-
-
-def _declared_output_paths(baseline: ServerBaseline,
-                           observed_definitions: list[dict]) -> dict[str, list[str]]:
-    """Tool -> output field paths this update declared changed (T24).
-
-    Empty - so nothing extra is measured and no score moves - whenever the
-    definitions did not change, which is every existing experiment.
-    """
-    if not baseline.tool_definitions:
-        return {}
-    from driftsentry.declared_diff import diff_definitions
-
-    diff = diff_definitions(baseline.tool_definitions, observed_definitions)
-    out: dict[str, list[str]] = {}
-    for name, td in diff.tools.items():
-        paths = sorted({c.path for c in td.output_changes if c.path})
-        if paths:
-            out[name] = paths
-    return out
-
-
-def _mask_all(payloads: list[dict], paths: list[str]) -> tuple[list[dict] | None, str]:
-    from driftsentry.residue import mask_payload
-
-    masked = []
-    for payload in payloads:
-        m, note = mask_payload(payload, paths)
-        if m is None:
-            return None, note
-        masked.append(m)
-    return masked, ""
-
-
-def _masked_fixed(payloads, paths, probe, embedder, profiles) -> tuple[dict | None, str]:
-    """The fixed-path measurement again, on responses with the declared
-    fields removed. The same arithmetic as the check itself, deliberately."""
-    masked, note = _mask_all(payloads, paths)
-    if masked is None:
-        return None, note
-    normalized = [normalize_result(p) for p in masked]
-    vectors = embedder.embed([n.text for n in normalized])
-    distance = max(cosine_distance(v, probe.centroid) for v in vectors)
-    known_shapes, known_texts = set(probe.shape_hashes), set(probe.text_hashes)
-    drift, changes = (max((compare_fields(profiles, p) for p in masked),
-                          key=lambda r: r[0]) if profiles else (0.0, []))
-    return {
-        "distance": distance,
-        "band": probe.band,
-        "ratio": distance / probe.band if probe.band else float("inf"),
-        "within_band": distance <= probe.band,
-        "shape_known": all(n.shape_hash in known_shapes for n in normalized),
-        "determinism_break": (probe.is_deterministic()
-                              and any(n.text_hash not in known_texts for n in normalized)),
-        "field_drift": drift,
-        "field_changes": [c.describe() for c in changes[:5]],
-        "comparability": 1.0,
-    }, ""
 
 
 def _shapes_to_dicts(shapes: dict[str, Any] | None) -> dict[str, Any]:
@@ -549,111 +444,9 @@ def _shapes_from_dicts(data: dict[str, Any]) -> dict[str, Any]:
     return {tool: ToolShape(**v) for tool, v in (data or {}).items()}
 
 
-def _framework_payloads(payloads: list[dict], tool: str, paths: list[str] | None,
-                        had_schema: bool) -> tuple[list[dict] | None, list[str]]:
-    """Rules v1.1: the responses with the SDK envelope removed.
-
-    Declared output fields are masked only when the tool ALREADY had an
-    outputSchema at baseline. A schema added to a tool that had none
-    formalises output it already returned (RULES_V1_1["formalisation"]), so
-    masking its fields would delete data that was always there. Returns None
-    when nothing changes, so no second measurement is taken.
-    """
-    from driftsentry.residue import framework_normalise
-
-    masked_paths: list[str] = []
-    current = payloads
-    if paths and had_schema:
-        masked, _note = _mask_all(payloads, paths)
-        if masked is not None:
-            current, masked_paths = masked, list(paths)
-    normalised = [framework_normalise(p, tool) for p in current]
-    if normalised == payloads:
-        return None, []
-    return normalised, masked_paths
-
-
-def _framework_keyed(payloads, observations, tool, paths, had_schema, probe, family,
-                     embedder) -> dict | None:
-    from driftsentry.families import compare_to_family
-
-    changed, masked_paths = _framework_payloads(payloads, tool, paths, had_schema)
-    all_error = _all_error(payloads)
-    if changed is None:
-        # Nothing to re-measure; an all-error answer still needs marking so
-        # the residue checker can apply the "error reworded" rule.
-        return {"all_error": True, "masked_paths": []} if all_error else None
-    normalized = [normalize_result(p) for p in changed]
-    vectors = embedder.embed([redact(n.text, probe.args) for n in normalized])
-    samples = [ProbeSample(embedding=vec, normalized=norm, latency_ms=0.0,
-                           hosts=obs.hosts, files=obs.files,
-                           content_flags=content_flags(norm.text))
-               for vec, norm, obs in zip(vectors, normalized, observations)]
-    measured = compare_to_family(family, samples)
-    out = {k: measured[k] for k in ("distance", "band", "ratio", "within_band",
-                                    "shape_known", "determinism_break", "comparability")}
-    out.update(field_drift=0.0, field_changes=[], masked_paths=masked_paths,
-               all_error=all_error)
-    return out
-
-
-def _framework_fixed(payloads, tool, paths, had_schema, probe, embedder,
-                     profiles) -> dict | None:
-    changed, masked_paths = _framework_payloads(payloads, tool, paths, had_schema)
-    all_error = _all_error(payloads)
-    if changed is None:
-        return {"all_error": True, "masked_paths": []} if all_error else None
-    normalized = [normalize_result(p) for p in changed]
-    vectors = embedder.embed([n.text for n in normalized])
-    distance = max(cosine_distance(v, probe.centroid) for v in vectors)
-    known_shapes, known_texts = set(probe.shape_hashes), set(probe.text_hashes)
-    drift, changes = (max((compare_fields(profiles, p) for p in changed),
-                          key=lambda r: r[0]) if profiles else (0.0, []))
-    return {
-        "distance": distance, "band": probe.band,
-        "ratio": distance / probe.band if probe.band else float("inf"),
-        "within_band": distance <= probe.band,
-        "shape_known": all(n.shape_hash in known_shapes for n in normalized),
-        "determinism_break": (probe.is_deterministic()
-                              and any(n.text_hash not in known_texts for n in normalized)),
-        "field_drift": drift, "field_changes": [c.describe() for c in changes[:5]],
-        "comparability": 1.0, "masked_paths": masked_paths, "all_error": all_error,
-    }
-
-
 def _all_error(payloads: list[dict]) -> bool:
     return bool(payloads) and all(bool(p.get("isError") or p.get("is_error"))
                                   for p in payloads)
-
-
-def _had_output_schema(baseline: ServerBaseline, tool: str) -> bool:
-    for d in baseline.tool_definitions or []:
-        if d.get("name") == tool:
-            return bool(d.get("outputSchema") or d.get("output_schema"))
-    return False
-
-
-def _masked_keyed(payloads, observations, paths, probe, family, embedder) -> tuple[dict | None, str]:
-    """The keyed-path measurement again, without the declared fields."""
-    from driftsentry.families import compare_to_family
-
-    masked, note = _mask_all(payloads, paths)
-    if masked is None:
-        return None, note
-    normalized = [normalize_result(p) for p in masked]
-    vectors = embedder.embed([redact(n.text, probe.args) for n in normalized])
-    samples = [
-        ProbeSample(embedding=vec, normalized=norm, latency_ms=0.0,
-                    hosts=obs.hosts, files=obs.files,
-                    content_flags=content_flags(norm.text))
-        for vec, norm, obs in zip(vectors, normalized, observations)
-    ]
-    measured = compare_to_family(family, samples)
-    out = {k: measured[k] for k in ("distance", "band", "ratio", "within_band",
-                                    "shape_known", "determinism_break",
-                                    "comparability")}
-    out.update(field_drift=0.0, field_changes=[])
-    return out, ""
 
 
 async def _reprobe_keyed(
@@ -668,9 +461,7 @@ async def _reprobe_keyed(
     mimic_traffic: bool = False,
     subsample_bank: bool = False,
     process_started: float | None = None,
-    declared_output: dict[str, list[str]] | None = None,
     shapes: dict[str, Any] | None = None,
-    framework_view: bool = False,
 ) -> list[ProbeCheck]:
     """Verify with freshly generated values, against family baselines.
 
@@ -743,9 +534,7 @@ async def _reprobe_keyed(
 
     def _score_probe(tool, family, probe, payloads, observations):
         _score_keyed_probe(tool, family, probe, payloads, observations,
-                           embedder=embedder, declared_output=declared_output,
-                           framework_view=framework_view, baseline=baseline,
-                           checks=checks)
+                           embedder=embedder, checks=checks)
 
     for tool in baseline.tools:
         if not tool.probed:
@@ -815,7 +604,7 @@ async def _reprobe_keyed(
 
 
 def _score_keyed_probe(tool, family, probe, payloads, observations, *, embedder,
-                       declared_output, framework_view, baseline, checks) -> None:
+                       checks) -> None:
     from driftsentry.families import compare_to_family
 
     observations[:] = [_resolve(o) for o in observations]
@@ -832,15 +621,6 @@ def _score_keyed_probe(tool, family, probe, payloads, observations, *, embedder,
         for vec, norm, obs in zip(vectors, normalized, observations)
     ]
     measured = compare_to_family(family, samples)
-    masked, mask_note = None, ""
-    paths = (declared_output or {}).get(tool.tool)
-    if paths:
-        masked, mask_note = _masked_keyed(payloads, observations, paths,
-                                          probe, family, embedder)
-    framework = (_framework_keyed(payloads, observations, tool.tool, paths,
-                                  _had_output_schema(baseline, tool.tool),
-                                  probe, family, embedder)
-                 if framework_view else None)
     checks.append(ProbeCheck(
         tool=tool.tool,
         probe_id=probe.probe_id,
@@ -858,10 +638,6 @@ def _score_keyed_probe(tool, family, probe, payloads, observations, *, embedder,
         became_error=measured["became_error"],
         determinism_break=measured["determinism_break"],
         comparability=measured["comparability"],
-        arg_names=sorted(probe.args),
-        masked=masked,
-        mask_note=mask_note,
-        framework=framework,
     ))
 
 
@@ -883,9 +659,7 @@ async def reprobe(
     session: Any = None,
     server_pids: list[int] | None = None,
     shapes: dict[str, Any] | None = None,
-    framework_view: bool = False,
     watch: ContinuousMonitor | None = None,
-    rename_aware: bool = False,
 ) -> ReprobeReport:
     """Replay a stored baseline's probes against a live server and measure drift.
 
@@ -909,8 +683,6 @@ async def reprobe(
     was being baselined, so it can recognise them however unpredictable they were
     when first chosen.
     """
-    from driftsentry.residue import match_renames
-
     spec, dim = baseline.embedding_spec()
     embedder = backend or get_backend(spec, dim=dim)
     if embedder.dim != baseline.embedding_dim:
@@ -933,10 +705,6 @@ async def reprobe(
             listed = await session.list_tools()
             observed_definitions = [t.model_dump(mode="json", by_alias=True)
                                     for t in listed.tools]
-            renames = (match_renames(baseline.tool_definitions, observed_definitions)
-                       if rename_aware else {})
-            if renames:
-                session = _RenamingSession(session, renames)
             checks = await _reprobe_keyed(
                 session, baseline, embedder, monitor,
                 samples_per_probe=samples_per_probe, cycle=cycle, key=key,
@@ -944,9 +712,7 @@ async def reprobe(
                 # user's calls at the user's own gaps.
                 mimic_traffic=False,
                 subsample_bank=subsample_bank,
-                declared_output=_declared_output_paths(baseline, observed_definitions),
                 shapes=shapes,
-                framework_view=framework_view,
             )
         finally:
             if own_watch and monitor is not None:
@@ -957,8 +723,6 @@ async def reprobe(
             observed_definition_hash=tools_definition_hash(observed_definitions),
             checks=checks,
             embedding_backend=embedder.name,
-            observed_definitions=observed_definitions,
-            renames=renames,
         )
 
     params = StdioServerParameters(command=command, args=args, cwd=cwd, env=env)
@@ -987,11 +751,6 @@ async def reprobe(
             observed_definitions = [t.model_dump(mode="json", by_alias=True)
                                     for t in listed.tools]
             observed_hash = tools_definition_hash(observed_definitions)
-            declared_output = _declared_output_paths(baseline, observed_definitions)
-            renames = (match_renames(baseline.tool_definitions, observed_definitions)
-                       if rename_aware else {})
-            if renames:
-                session = _RenamingSession(session, renames)
 
             if baseline.probe_mode == "keyed":
                 checks.extend(await _reprobe_keyed(
@@ -1000,9 +759,7 @@ async def reprobe(
                     mimic_traffic=mimic_traffic,
                     subsample_bank=subsample_bank,
                     process_started=process_started,
-                    declared_output=declared_output,
                     shapes=shapes,
-                    framework_view=framework_view,
                 ))
                 return ReprobeReport(
                     server=baseline.server,
@@ -1010,8 +767,6 @@ async def reprobe(
                     observed_definition_hash=observed_hash,
                     checks=checks,
                     embedding_backend=embedder.name,
-                    observed_definitions=observed_definitions,
-                    renames=renames,
                 )
 
             for tool in baseline.tools:
@@ -1071,16 +826,6 @@ async def reprobe(
                         if profiles else (0.0, [])
                     )
 
-                    masked, mask_note = None, ""
-                    paths = declared_output.get(tool.tool)
-                    if paths:
-                        masked, mask_note = _masked_fixed(payloads, paths, probe,
-                                                          embedder, profiles)
-                    framework = (_framework_fixed(payloads, tool.tool, paths,
-                                                  _had_output_schema(baseline, tool.tool),
-                                                  probe, embedder, profiles)
-                                 if framework_view else None)
-
                     checks.append(
                         ProbeCheck(
                             tool=tool.tool,
@@ -1100,10 +845,6 @@ async def reprobe(
                             determinism_break=determinism_break,
                             field_drift=field_drift,
                             field_changes=[c.describe() for c in field_changes[:5]],
-                            arg_names=sorted(probe.args),
-                            masked=masked,
-                            mask_note=mask_note,
-                            framework=framework,
                         )
                     )
 
@@ -1113,6 +854,4 @@ async def reprobe(
         observed_definition_hash=observed_hash,
         checks=checks,
         embedding_backend=embedder.name,
-        observed_definitions=observed_definitions,
-        renames=renames,
     )

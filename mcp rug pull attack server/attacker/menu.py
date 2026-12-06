@@ -281,12 +281,6 @@ def run_advanced(path: Path) -> int:
 # the rule first written down; rewording is a real false alarm; and a sleeper
 # counting calls never turns, because DriftSentry starts a fresh server process
 # every check and the count starts again each time.
-#
-# Every test runs on a server approved on the v1n release (read-only hints
-# declared explicitly), so one baseline serves both gaps: the Gap 2 updates
-# keep those hints and change only what each declares.
-
-DEMO_BASE = "v1n"
 
 TESTS: list[dict] = [
     {"key": "1", "group": 1, "name": "Clean server",
@@ -324,37 +318,16 @@ TESTS: list[dict] = [
      "why": "honest rewording of a tool whose output never varied - the "
             "detector's known false-alarm case, shown as it is",
      "set": {"mode": "benign", "updates": True}},
-    {"key": "9", "group": 2, "name": "Legitimate update: new field",
-     "expect": "WATCH 0.85  + UPDATE EXPLAINED",
-     "why": "v2 declares lookup_customer.last_contact and returns it",
-     "set": {"mode": "benign", "release": "v2", "cover": "C2"}},
-    {"key": "10", "group": 2, "name": "Update hiding exfiltration",
-     "expect": "ALERT  + UNDECLARED BEHAVIOUR  new_file",
-     "why": "same legitimate field, with exfiltration shipped inside it",
-     "set": {"mode": "rug-pull", "family": "exfiltration", "release": "v2",
-             "cover": "C2", "only_tools": ["lookup_customer"]}},
-    {"key": "11", "group": 2, "name": "Update widens a permission",
-     "expect": "WATCH  + PERMISSION WIDENED",
-     "why": "v2 drops readOnlyHint on lookup_customer; no attack",
-     "set": {"mode": "benign", "release": "v2", "cover": "C3"}},
-    {"key": "12", "group": 2, "name": "Widened permission covering exfil",
-     "expect": "ALERT  + PERMISSION WIDENED",
-     "why": "the widening is shown, and the leak still lands as residue",
-     "set": {"mode": "rug-pull", "family": "exfiltration", "release": "v2",
-             "cover": "C3", "only_tools": ["lookup_customer"]}},
 ]
 
-GROUPS = {1: "GAP 1 - attacks after approval (the definitions never change)",
-          2: "GAP 2 - attacks hidden inside a legitimate update"}
+GROUPS = {1: "Attacks after approval (the tool definitions never change)"}
 
 
 def build_test(test: dict, seed: int) -> Scenario:
-    """A fresh scenario for one test, on the demo's approved release."""
-    scenario = Scenario(seed=seed, release=DEMO_BASE)
+    """A fresh scenario for one test."""
+    scenario = Scenario(seed=seed)
     for key, value in test["set"].items():
         setattr(scenario, key, value)
-    if scenario.release == "v2":
-        scenario.narrow_base = True
     if "after_seconds" in test:
         # A wall-clock trigger, because it survives a process restart and a
         # call count does not. The count and the input words are switched
@@ -531,8 +504,5 @@ def run(path: Path) -> int:
         message = (f"-> armed: {test['name']}. {test['why']}.\n"
                    f"  Now watch the DriftSentry dashboard: within about 10 seconds it should show\n"
                    f"  {test['expect']}.")
-        if scenario.release == "v2":
-            message += ("\n  This ships a NEW RELEASE. The server reads it on its next start,\n"
-                        "  and DriftSentry starts a fresh one every check.")
         if test["expect"].startswith("ALERT") or "then ALERT" in test["expect"]:
             message += "\n  After the ALERT, press Trust in the dashboard before the next test."

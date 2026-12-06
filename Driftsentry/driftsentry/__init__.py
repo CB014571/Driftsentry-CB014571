@@ -6,8 +6,7 @@ approval time it captures a *behavioural* baseline of each tool (not just a hash
 of its definition) and then re-verifies it, from inside the user's own session
 with `run --in-session`, so it can detect rug pulls that leave the tool
 definition byte-for-byte unchanged — the class of attack that hash-only scanners
-(mcp-scan, Snyk Agent Scan) miss. Updates are checked against what their new tool
-definitions declare (residue.py).
+(mcp-scan, Snyk Agent Scan) miss.
 
 Repository layout:
     Driftsentry/driftsentry/         the detector (this package)

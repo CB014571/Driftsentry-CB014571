@@ -1,10 +1,9 @@
-"""Building the environments Gap 3 measures in, and finding the SDK pin.
+"""Building isolated environments for real MCP servers, and finding the SDK pin.
 
-Gap 3 needs two installations of the same server - the release the baseline
-is captured on and the release it is re-probed against - and nothing in the
-repository built them. The first run was driven from a script that was never
-committed, which is why `mcp-server-time` and `mcp-server-git` have results
-and `mcp-server-calculator` and `mcp-server-sqlite` have an error message.
+Measuring false alarms on real servers needs each server installed in an
+environment of its own, beside an MCP SDK it can actually run on. The first
+attempts were driven from a script that was never committed, which is why
+two servers once had results and two had only an error message.
 
 That error message is the reason this module exists. Both failed with
 
@@ -14,7 +13,7 @@ which is not a property of those servers. It is what happens when a release
 from 2024 or early 2025 is installed and pip resolves its unpinned `mcp`
 dependency to whatever is current - an SDK that has since removed the API
 the server was written against. The server never starts, so there is nothing
-to baseline, so the upgrade cannot be measured. Two of four candidates were
+to baseline, so it cannot be measured. Two of four candidates were
 recorded as "unmeasurable" on that basis, and they are not: the environment
 was wrong, not the server.
 
@@ -23,12 +22,11 @@ version is NOT guessed. `resolve_sdk_pin` asks PyPI which `mcp` versions
 exist, walks them newest to oldest, and takes the first one under which the
 server starts and answers tools/list. What it finds is recorded in the
 result file, because "this release needs mcp<=X" is itself a finding about
-the ecosystem the gap is asking about.
+the MCP ecosystem.
 
 The walk is bounded and ordered newest-first on purpose. The newest SDK a
 release can run on is the closest thing to how that release would have been
-deployed; walking from the oldest would pin something needlessly ancient and
-make the two phases differ by more than the upgrade.
+deployed; walking from the oldest would pin something needlessly ancient.
 """
 from __future__ import annotations
 

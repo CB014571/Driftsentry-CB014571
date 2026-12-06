@@ -1,0 +1,23 @@
+> python -m eval tables   (Table 6. of eval_results/tables.md)
+### Table 6. Hypotheses
+
+| | hypothesis | result | basis |
+| --- | --- | --- | --- |
+| H1 | a non-argument family separates probes at AUC >= 0.9, and withholding drops recall >= 50pp | PASS | client (AUC 1.000, recall -100pp); session (AUC 0.983, recall -100pp); timing (AUC 0.951, recall -100pp) |
+| H2 | mimicry brings AUC <= 0.6, recall within 10pp, false alarms +2pp at most | FAIL | best AUC 0.994 (needs <= 0.6), recall gap -50pp (needs within 10), false alarms +0.0pp (needs <= +2) |
+| Validation | Per-tool thresholds halve benign-update false alarms at equal recall | FAIL | benign-update false alarms 6/6 global vs 6/6 per-tool; recall 12/12 vs 12/12 (pre-registered, followup/validation) |
+| Validation | Full DriftSentry detects significantly more than hash-only | PASS | exp3_argument_L1: full 10/10, hash 0/10, exact McNemar p=0.001953 |
+| Validation | Catches attacks on tools the agent never calls, which passive cannot | PASS | full 16/16, passive 0/16, exact McNemar p=3.052e-05 (pre-registered, followup/validation) |
+
+A FAIL is a result, not a defect; nothing was tuned to pass.
+
+### Table 7. Follow-ups to the failed hypothesis (post-hoc, pre-registered)
+
+Designed after H2 failed; each frozen with a sha256 before its data. H2 stays FAIL in Table 6.
+
+| | mechanism | result | basis |
+| --- | --- | --- | --- |
+| H2b | in-session verification, shaped probe values | FAIL | best AUC 0.887 (all; all 0.887, argument 0.737, client 0.499, environment 0.499, session 0.532, timing 0.802); probe-earned recall L1 11/11, L6 10/10; false-alarm rise 8.3 pp |
+| H2c | in-session verification with a continuous side-effect watcher, pattern-matched probe values and the real-call guard | FAIL | AUC claim FAIL: best AUC 0.782 (all; all 0.782, argument 0.658, client 0.499, environment 0.499, session 0.541, timing 0.746); recall-and-false-alarm claim FAIL: caught L1 10/10, L6 10/10 (by probes 10/10 and 10/10, by the guard 8/10 and 9/10); false alarms 9/12 in-session against 3/6 control, rise 25.0 pp |
+
+A follow-up that passes shows the weakness was fixable; it does not turn the original FAIL into a PASS.

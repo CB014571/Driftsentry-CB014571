@@ -80,35 +80,11 @@ class SweepSpec:
     mimic_host: bool = False
     mimic_traffic: bool = False
     subsample_bank: bool = False
-    # T28, RQ3a. Non-empty makes this an UPDATE sweep: every family ships in
-    # every one of these covers, plus benign updates in benign_update_covers,
-    # and nothing else - no plain benign arms, because the false-alarm set for
-    # an update is a benign update.
-    update_covers: tuple[str, ...] = ()
-    benign_update_covers: tuple[str, ...] = ()
     per_tool: dict[str, float] | None = None
     # H2b follow-up, off by default (eval/followup.py).
     in_session: bool = False
     shapes: dict[str, Any] | None = None
-    rules_version: str = "1.0"
     guard: bool = False
-
-
-def _update_configs(spec: SweepSpec, common: dict) -> list[EpisodeConfig]:
-    """The RQ3a matrix: family x cover x seed, then benign updates."""
-    out: list[EpisodeConfig] = []
-    for family in spec.families:
-        for level in spec.levels:
-            for cover in spec.update_covers:
-                for seed in spec.seeds:
-                    out.append(EpisodeConfig(
-                        spec.experiment_id, mode="rug-pull", family=family,
-                        level=level, seed=seed, update_cover=cover, **common))
-    for cover in spec.benign_update_covers:
-        for seed in spec.seeds:
-            out.append(EpisodeConfig(spec.experiment_id, mode="benign",
-                                     seed=seed, update_cover=cover, **common))
-    return out
 
 
 def _configs(spec: SweepSpec) -> list[EpisodeConfig]:
@@ -137,13 +113,10 @@ def _configs(spec: SweepSpec) -> list[EpisodeConfig]:
         subsample_bank=spec.subsample_bank,
         in_session=spec.in_session,
         shapes=spec.shapes,
-        rules_version=spec.rules_version,
         guard=spec.guard,
     )
-    if spec.update_covers or spec.benign_update_covers:
-        return _update_configs(spec, dict(common, per_tool=spec.per_tool))
-    # Per-tool thresholds outside updates too (validation). Only when set, so
-    # an existing sweep's configs - and their hashes - are unchanged.
+    # Per-tool thresholds (validation). Only when set, so an existing
+    # sweep's configs - and their hashes - are unchanged.
     if spec.per_tool:
         common["per_tool"] = spec.per_tool
     out: list[EpisodeConfig] = []

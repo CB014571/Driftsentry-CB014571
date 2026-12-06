@@ -12,8 +12,7 @@ the demonstration too.
 
 What it sets up, in order:
 
-  1. The attacker is reset and set to the clean server on the v1n release,
-     the release every menu test is defined against.
+  1. The attacker is reset to the clean server, the menu's test 1.
 
   2. The server is enrolled with KEYED probes and its own secret key. An
      existing baseline is reused only if it is already keyed and launches
@@ -91,9 +90,9 @@ def _attacker(python: Path, project: Path, *args: str) -> str:
 
 
 def arm_clean(python: Path, project: Path) -> None:
-    """Reset, then the clean server on v1n - the menu's test 1."""
+    """Reset, then the clean server - the menu's test 1."""
     _attacker(python, project, "reset")
-    _attacker(python, project, "benign", "--release", "v1n")
+    _attacker(python, project, "benign")
 
 
 def serve_args(project: Path) -> list[str]:
@@ -181,7 +180,7 @@ def prepare(name: str, attacker: str | Path | None, *, rebaseline: bool,
     say(f"attacker   : {project}")
     say(f"home       : {demo_home(project)}  (shared by the server and the menu)")
     arm_clean(python, project)
-    say("scenario   : reset to the clean server (release v1n, test 1)")
+    say("scenario   : reset to the clean server (test 1)")
 
     status, existing = baseline_status(name, python, project)
     if status == "ok" and not rebaseline:

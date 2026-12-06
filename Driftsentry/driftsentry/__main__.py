@@ -5,8 +5,7 @@ The product is one workflow (`driftsentry --help` prints it):
     run        protect: proxy one stdio server; with --in-session, verify it
                from inside the live session, and check every real call with
                the real-call guard
-    verify     check once against the baseline; with --update-check, check an
-               update against what its tool definitions declare
+    verify     check once against the baseline
     report, quarantine, trust   respond to an alert
     init, restore               route an MCP client's servers through
                                 DriftSentry, and take it out again
@@ -181,44 +180,12 @@ def _cmd_baseline(ns: argparse.Namespace) -> int:
 
 _VERDICT_LABEL = {"ok": "OK", "watch": "WATCH", "alert": "ALERT"}
 
-_UPDATE_HEADLINE = {
-    "residue_alert": "UNDECLARED BEHAVIOUR - the update does something it did not declare",
-    "escalation": "PERMISSION WIDENED - the update gives a tool more power",
-    "held_for_review": "HELD FOR REVIEW - a change the rules cannot judge",
-}
-
-
-def _print_update(outcome: dict) -> None:
-    """The residue outcome in plain words: the same summary the dashboard shows."""
-    from types import SimpleNamespace
-
-    from driftsentry.daemon import _update_summary
-
-    u = _update_summary(SimpleNamespace(residue=outcome))
-    print("\nUPDATE: the tool definitions changed since the baseline "
-          "(including output schemas and annotations)")
-    print("  " + _UPDATE_HEADLINE.get(u["verdict"], "UPDATE EXPLAINED - every change was declared"))
-    for line in u["declared"]:
-        print(f"  declared   {line['tool']}: {line['change']}")
-    for item in u["explained"]:
-        print(f"  explained  {item['tool']}: {item['signal']}")
-    for item in u["residue"]:
-        print(f"  RESIDUE    {item['tool']}: {item['signal']} ({item['reason']})")
-    for item in u["held_for_review"]:
-        print(f"  held       {item['tool']}: {item['signal']} ({item['reason']})")
-    for e in u["escalations"]:
-        print(f"  ESCALATION {e['tool']}: {e['escalation'].replace('_', ' ')}")
-    if u["explained_tools"]:
-        print("  fully explained, safe to re-baseline: " + ", ".join(u["explained_tools"]))
-
-
 def _print_drift_report(report, show_probes: bool = True) -> None:
     print(f"server     : {report.server}")
     print(f"mode       : {report.mode}    embedding: {report.embedding_backend}")
     print(f"threshold  : ratio >= {report.threshold_ratio:.3f}  ({report.calibration_source})")
     # The pinned hash covers names, descriptions and input schemas only (the
-    # mcp-scan contract); an update check also reads output schemas and
-    # annotations, so the two lines below could otherwise seem to disagree.
+    # mcp-scan contract).
     print(f"definition : {'CHANGED' if report.definition_changed else 'unchanged'}"
           "  (hash of tool names, descriptions and input schemas)")
     print()
@@ -269,8 +236,6 @@ def _cmd_verify(ns: argparse.Namespace) -> int:
             mode="hash-only" if ns.hash_only else "full",
             threshold_ratio=ns.threshold,
             cycle=ns.cycle,
-            update_check=ns.update_check,
-            rules_version=PRODUCT_RULES,
         )
 
     try:
@@ -280,8 +245,6 @@ def _cmd_verify(ns: argparse.Namespace) -> int:
         return 2
 
     _print_drift_report(report)
-    if report.residue:
-        _print_update(report.residue)
 
     if ns.json:
         import json as _json
@@ -457,20 +420,17 @@ def _cmd_watch(ns: argparse.Namespace) -> int:
 
     async def _loop() -> None:
         last = None
-        last_update = None
         checks = 0
         while True:
             try:
                 # As the dashboard's daemon does: a new cycle every check, so
-                # keyed probe values never repeat, and updates are scored by
-                # what they declare. Neither changes a fixed-probe baseline.
+                # keyed probe values never repeat. It does not change a
+                # fixed-probe baseline.
                 report = await verify_server(
                     baseline,
                     samples_per_probe=ns.samples_per_probe,
                     monitor_sandbox=not ns.no_sandbox,
                     cycle=checks + 1,
-                    update_check=True,
-                    rules_version=PRODUCT_RULES,
                 )
             except Exception as exc:  # noqa: BLE001 - a bad cycle must not kill the monitor
                 from datetime import datetime
@@ -491,13 +451,6 @@ def _cmd_watch(ns: argparse.Namespace) -> int:
                 print()
             elif report.verdict != "alert" and last == "alert":
                 print("  -> recovered: the server is behaving again.\n")
-
-            # An update is explained once, when it appears or its verdict changes.
-            update = (report.residue or {}).get("verdict")
-            if update and update != last_update:
-                _print_update(report.residue)
-                print()
-            last_update = update
 
             last = report.verdict
             if ns.once or (ns.max_checks and checks >= ns.max_checks):
@@ -843,9 +796,6 @@ def _default(_: argparse.Namespace) -> int:
     return 0
 
 
-from driftsentry.residue import PRODUCT_RULES  # noqa: E402  (product rule set)
-
-
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="driftsentry", add_help=True,
@@ -856,7 +806,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  1. approve    driftsentry baseline --server NAME --probe-mode keyed --exec ...\n"
             "  2. protect    driftsentry run --server NAME --in-session --exec ...\n"
             "                (probes inside the live session + the real-call guard)\n"
-            "  3. on update  driftsentry verify --server NAME --update-check\n"
+            "  3. re-check   driftsentry verify --server NAME\n"
             "  respond       driftsentry report | quarantine | trust\n"
             "\n"
             "Demonstration: driftsentry demo.  Experimental: watch, calibrate."))
@@ -909,8 +859,7 @@ def build_parser() -> argparse.ArgumentParser:
     baseline.set_defaults(func=_cmd_baseline)
 
     # verify ---------------------------------------------------------------
-    verify = sub.add_parser("verify", help="check a server once against its baseline; with --update-check, "
-                              "check an update against what it declares")
+    verify = sub.add_parser("verify", help="check a server once against its baseline")
     verify.add_argument("--server", required=True, help="name of the stored baseline")
     verify.add_argument("--cwd", default=None, help="working directory for the server")
     verify.add_argument("--samples-per-probe", type=int, default=2,
@@ -924,10 +873,6 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument("--json", default=None, metavar="PATH", help="write the structured report here")
     verify.add_argument("--no-alert", action="store_true",
                         help="score only; do not raise or record an alert")
-    verify.add_argument("--update-check", action="store_true",
-                        help="if the tool definitions changed, treat this as an update: "
-                             "behaviour the new definitions declare is explained, and "
-                             "only what they do not declare can alert (residue checking)")
     verify.add_argument("--cycle", type=int, default=1,
                         help="probe cycle for a keyed baseline; use a new number each "
                              "check so probe values never repeat (default 1)")

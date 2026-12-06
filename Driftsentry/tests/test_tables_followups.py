@@ -1,7 +1,7 @@
-"""Table 11 reports every follow-up that has results, H2c and H3c included.
+"""Table 7 reports every follow-up that has results, H2b and H2c.
 
-Found on 20 Nov 2026: tables.md listed H2b and H3b only, although H2c and
-H3c had verdicts, so the generated results file disagreed with the report.
+Found on 20 Nov 2026: tables.md once listed H2b only, although H2c had a
+verdict, so the generated results file disagreed with the report.
 """
 from eval import tables
 
@@ -15,17 +15,10 @@ def test_h2c_row_comes_from_its_verdict_and_fails_as_measured():
     assert "false alarms 9/12 in-session against 3/6 control" in row
 
 
-def test_h3c_row_fails_on_its_held_out_half_and_says_what_was_not_run():
-    row = tables._h3c_row()
-    assert row.startswith("| H3c |")
-    assert "| FAIL |" in row
-    assert "held-out: 1/3 measured upgrades left residue" in row
-    assert "tree-sitter: residue" in row
-    assert "weak test" in row
-    assert "synthetic re-run under v1.2: not run" in row
-
-
-def test_table_11_lists_all_four_follow_ups():
+def test_table_7_lists_both_follow_ups():
     text = tables.table_followups()
-    for name in ("| H2b |", "| H3b |", "| H2c |", "| H3c |"):
+    assert text.startswith("### Table 7.")
+    for name in ("| H2b |", "| H2c |"):
         assert name in text
+    for gone in ("| H3b |", "| H3c |"):
+        assert gone not in text

@@ -10,9 +10,7 @@ positional arguments:
                         with --in-session, verify it from inside the live
                         session
     baseline            approve a server: record its behavioural baseline
-    verify              check a server once against its baseline; with
-                        --update-check, check an update against what it
-                        declares
+    verify              check a server once against its baseline
     ui                  open the desktop dashboard, with the monitoring daemon
                         behind it
     demo                the demonstration in one command: attacker test menu +
@@ -37,7 +35,7 @@ The workflow:
   1. approve    driftsentry baseline --server NAME --probe-mode keyed --exec ...
   2. protect    driftsentry run --server NAME --in-session --exec ...
                 (probes inside the live session + the real-call guard)
-  3. on update  driftsentry verify --server NAME --update-check
+  3. re-check   driftsentry verify --server NAME
   respond       driftsentry report | quarantine | trust
 
 Demonstration: driftsentry demo.  Experimental: watch, calibrate.

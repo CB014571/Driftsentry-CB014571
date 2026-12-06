@@ -23,4 +23,4 @@ test_h2c.py::test_a_continuous_watch_is_resolved_later_not_during_the_call PASSE
 test_h2c.py::test_process_evidence_is_compared_server_wide_not_per_tool PASSED [ 91%]
 test_h2c.py::test_the_watcher_process_sweeps_without_stalling_the_event_loop PASSED [ 95%]
 test_h2c.py::test_either_way_recall_credits_probe_and_guard_but_not_leftovers PASSED [100%]
-============================= 24 passed in 4.11s ==============================
+============================= 24 passed in 4.20s ==============================

@@ -1,0 +1,6 @@
+> python -m pytest -v -p no:cacheprovider tests/test_cli_probe_mode.py tests/test_cli_output_labels.py
+test_cli_probe_mode.py::test_baseline_takes_a_probe_mode_and_keeps_keyed_as_the_default PASSED [ 25%]
+test_cli_probe_mode.py::test_verify_takes_a_probe_cycle PASSED     [ 50%]
+test_cli_output_labels.py::test_definition_line_names_what_the_hash_covers PASSED [ 75%]
+test_cli_output_labels.py::test_a_changed_hash_still_reads_changed PASSED [100%]
+============================== 4 passed in 0.04s ==============================

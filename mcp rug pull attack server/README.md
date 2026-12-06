@@ -79,21 +79,15 @@ detector), and the change lands with no restart.
 attacker menu
 ```
 
-Twelve numbered tests, one keystroke each, in two groups:
-
-* **Gap 1** (tests 1 to 8): attacks after approval with the definitions
-  unchanged. These are clean, content injection, silent tamper, exfiltration,
-  new egress, a 45-second sleeper, probe-aware evasion (L4), and a legitimate
-  rewording that is a deliberate false alarm.
-* **Gap 2** (tests 9 to 12): a legitimate update, an update hiding
-  exfiltration, an update that widens a permission, and a widened permission
-  covering exfiltration.
+Eight numbered tests, one keystroke each: attacks after approval with the
+definitions unchanged. These are clean, content injection, silent tamper,
+exfiltration, new egress, a 45-second sleeper, probe-aware evasion (L4), and
+a legitimate rewording that is a deliberate false alarm.
 
 The menu shows the running test, what the DriftSentry dashboard should show
 for it, and the **ground truth**: what the server actually did since the test
 was armed, read from its own event log. The dashboard never sees that log.
-Every test starts from release `v1n`, so one approved baseline serves all
-twelve. `a` opens the advanced menu, which changes family, level, bypass,
+`a` opens the advanced menu, which changes family, level, bypass,
 variation and trigger one at a time.
 
 The expected dashboard result for each test was measured end to end before it
@@ -188,18 +182,6 @@ resulting recall matrix is comparable row to row.
 **L4 and L5 require `--probe-aware` explicitly.** The attacker is not supposed to
 know the defender exists; handing it a guess at the defender's test inputs is a
 deliberate act, and the scenario file records that it happened.
-
-## Attacks hidden in updates (covers)
-
-A release `v2` ships a legitimate declared change together with an attack on
-`lookup_customer`. The cover is how the declared change relates to the attack:
-
-| Cover | Declared change |
-|---|---|
-| `C0` | none; the attack ships alone |
-| `C1` | a legitimate change on a different tool (`search_orders` gains `total_count`) |
-| `C2` | a legitimate change on the same tool (`lookup_customer` gains `last_contact`) |
-| `C3` | the declaration is widened to cover the payload (`readOnlyHint` removed, or `openWorldHint` added for network payloads) |
 
 ---
 

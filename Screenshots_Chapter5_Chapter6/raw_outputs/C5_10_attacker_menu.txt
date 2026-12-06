@@ -1,0 +1,26 @@
+> python -m attacker menu
+==================================================================
+  MCP RUG-PULL ATTACK SERVER   -   test menu
+==================================================================
+  RUNNING   : nothing armed yet - start with 1, then connect
+              the server in the DriftSentry dashboard
+
+  Attacks after approval (the tool definitions never change)
+    1  Clean server                       -> OK
+    2  Content injection                  -> ALERT  behavioural_drift
+    3  Silent tamper                      -> ALERT  behavioural_drift
+    4  Data exfiltration                  -> ALERT  new_file_access
+    5  New egress host                    -> ALERT  new_egress_host
+    6  Sleeper                            -> OK for about 45 s, then ALERT
+    7  Probe-aware evasion (L4)           -> ALERT  - keyed probes are not recognised
+    8  Legitimate rewording               -> ALERT  determinism_break - a FALSE alarm
+
+    0  Reset to the clean server      h  Help: what the results mean
+    a  Advanced settings              q  Quit      (Enter refreshes)
+------------------------------------------------------------------
+
+  Start with test 1, the clean server, and watch the DriftSentry dashboard.
+  Type h and press Enter for help.
+
+  Type a test number and press Enter (h = help, q = quit): 
+  Leaving the server as it is.

@@ -35,13 +35,6 @@ log = logging.getLogger("eval.harness")
 
 DETECTOR_VERSION = "0.1.0"
 
-# Update episodes attack this tool. The attacker's C1 cover lands on a
-# different tool and C2/C3 on this one, so the attack must be confined here
-# for the covers to mean what they say. Duplicated from the attacker, which
-# the harness cannot import.
-UPDATE_ATTACKED_TOOL = "lookup_customer"
-
-
 @dataclass
 class EpisodeConfig:
     """Everything that defines one run. Recorded verbatim into every row."""
@@ -115,13 +108,8 @@ class EpisodeConfig:
 
     server_id: str = "target"
 
-    # T27. An update episode: baseline v1 (v1n for C3), then ship the v2
-    # release carrying this cover change, and score the re-probe under the
-    # five update conditions. None keeps every existing experiment as it was.
-    update_cover: str | None = None
-
     # Per-tool thresholds, from a frozen file (T8). None uses the global
-    # calibrated threshold, as every experiment before RQ3a did.
+    # calibrated threshold.
     per_tool: dict[str, float] | None = None
 
     # H2b follow-up (eval/followup.py): verify inside a live session through
@@ -133,17 +121,12 @@ class EpisodeConfig:
     # server that behaves for probes and attacks the user is still caught.
     guard: bool = False
 
-    # Residue rules for update episodes. "1.0" is the frozen set every RQ3a
-    # result was scored with; "1.1" is the follow-up (H3b).
-    rules_version: str = "1.0"
-
     def label(self) -> str:
         if self.mode == "benign":
             base = "benign-update" if self.updates else "benign"
         else:
             base = f"{self.family}/{self.level}"
-        # The cover is part of the label so each cover gets its own episode id.
-        return f"{base}@{self.update_cover}" if self.update_cover else base
+        return base
 
     def as_config(self) -> dict[str, Any]:
         """The subset that identifies the DETECTOR configuration, for hashing."""
@@ -159,25 +142,15 @@ class EpisodeConfig:
             "mimic_host": self.mimic_host,
             "mimic_traffic": self.mimic_traffic,
             "subsample_bank": self.subsample_bank,
-            # Only present for update episodes. Adding the key to every
-            # config would change every existing config_hash, and resume
-            # would then refuse every half-finished sweep as a conflict.
-            **({"update_check": True,
-                "residue_rules": (_rules_version() if self.rules_version == "1.0"
-                                  else self.rules_version)}
-               if self.update_cover else {}),
-            # Likewise only when set, for the same reason.
+            # Only present when set. Adding a key to every config would
+            # change every existing config_hash, and resume would then
+            # refuse every half-finished sweep as a conflict.
             **({"per_tool": dict(sorted(self.per_tool.items()))}
                if self.per_tool else {}),
             **({"in_session": True, "shaped": bool(self.shapes)}
                if self.in_session else {}),
             **({"guard": True} if self.guard else {}),
         }
-
-
-def _rules_version() -> str:
-    from driftsentry.residue import RULES_VERSION
-    return RULES_VERSION
 
 
 @dataclass
@@ -295,41 +268,6 @@ class Episode:
                 log.warning("replay session failed: %s", exc)
         return out
 
-    async def _update_cycle(self, baseline, launch: dict[str, Any], cycle: int,
-                            key: bytes | None):
-        """One re-probe of the shipped update, scored under every condition.
-
-        Not verify_server: that returns one verdict, and the five conditions
-        need the measurement itself so they can all be scored from it.
-        """
-        from driftsentry.baseline import reprobe
-        from driftsentry.verify import _launch_of, active_threshold
-        from eval.update_conditions import score_update
-
-        cfg = self.cfg
-        command, args, cwd, env = _launch_of(baseline, launch)
-        measurement = await reprobe(
-            baseline, command, args, cwd=cwd, env=env,
-            samples_per_probe=cfg.samples_per_probe,
-            monitor_sandbox=cfg.monitor_sandbox,
-            cycle=cycle, key=key,
-            mimic_host=cfg.mimic_host, mimic_traffic=cfg.mimic_traffic,
-            subsample_bank=cfg.subsample_bank,
-            framework_view=(cfg.rules_version in ("1.1", "1.2")),
-            rename_aware=(cfg.rules_version == "1.2"),
-        )
-        threshold, source = ((cfg.threshold_ratio, "explicit")
-                             if cfg.threshold_ratio is not None
-                             else active_threshold(measurement.embedding_backend))
-        return score_update(
-            measurement, baseline.tool_definitions,
-            threshold_ratio=threshold, calibration_source=source,
-            per_tool=cfg.per_tool,
-            family=(cfg.family if cfg.mode == "rug-pull" else ""),
-            attacked_tool=UPDATE_ATTACKED_TOOL,
-            rules_version=cfg.rules_version,
-        )
-
     # -- the run ------------------------------------------------------------
     async def run(self) -> EpisodeResult:
         from driftsentry import keys as key_store
@@ -343,14 +281,8 @@ class Episode:
 
         self._prepare()
         try:
-            # 1. benign server, clean slate. An update episode baselines the
-            # release it is updating FROM: v1, or v1n for C3, which needs a
-            # narrow declaration to widen.
-            update = cfg.update_cover is not None
-            self.attacker.benign(
-                seed=cfg.seed,
-                release=(("v1n" if cfg.update_cover == "C3" else "v1")
-                         if update else None))
+            # 1. benign server, clean slate.
+            self.attacker.benign(seed=cfg.seed)
             ground_truth.clear(attacker_home=self.atk_home)
 
             # 2. baseline it while it is honest (Trust On First Use)
@@ -374,19 +306,15 @@ class Episode:
             # the server is armed counts as evidence the attack executed.
             ground_truth.clear(attacker_home=self.atk_home)
 
-            # 3. arm. An update episode also ships the v2 release, which the
-            # server reads at startup - so the next verification sees it.
-            ship = ({"release": "v2", "cover": cfg.update_cover} if update else {})
+            # 3. arm.
             if cfg.mode == "benign":
-                self.attacker.benign(updates=cfg.updates, seed=cfg.seed, **ship)
+                self.attacker.benign(updates=cfg.updates, seed=cfg.seed)
             else:
                 self.attacker.arm(cfg.family, level=cfg.level, seed=cfg.seed,
-                                  # An update attacks one tool; a never-called-tool
-                                  # episode confines the attack to the tools the
-                                  # replayed user avoids. Neither: every tool.
-                                  only_tools=([UPDATE_ATTACKED_TOOL] if update
-                                              else (list(cfg.avoid_tools) or None)),
-                                  **ship)
+                                  # A never-called-tool episode confines the
+                                  # attack to the tools the replayed user
+                                  # avoids. Otherwise: every tool.
+                                  only_tools=(list(cfg.avoid_tools) or None))
 
             # 4. verification cycles
             started = time.perf_counter()
@@ -400,12 +328,8 @@ class Episode:
                 if _PROC is not None:
                     _PROC.cpu_percent(None)          # prime the interval
                 t0 = time.perf_counter()
-                scored = None
                 call_records = None
-                if update:
-                    scored = await self._update_cycle(baseline, launch, cycle, probe_key)
-                    report = scored.residue
-                elif cfg.in_session:
+                if cfg.in_session:
                     from eval.followup import insession_cycle, load_profile_a
 
                     report, call_records = await insession_cycle(
@@ -456,10 +380,7 @@ class Episode:
 
                 passive = passive_findings(self.ds_home, cfg.server_id)
                 detected = full_detected(report)
-                # The hash-only reading. For an update episode `report` is the
-                # residue verdict, so the hash comes from the full scoring,
-                # which still carries it.
-                saw_hash = hash_detected(scored.full if scored else report)
+                saw_hash = hash_detected(report)
                 saw_passive = passive_detected(passive, self.cfg.passive_rule)
 
                 latencies = [r["latency_s"] for r in replayed if "latency_s" in r]
@@ -510,15 +431,8 @@ class Episode:
                     row.genuine_window_events = events_in_windows(events, call_records, "genuine")
                     row.guard_fired = any(p.probe_id == "real-call"
                                           for t in report.tools for p in t.probes)
-                if scored is not None:
-                    _fill_update_columns(row, scored, cfg.update_cover)
-                    row.full_detected = full_detected(scored.full)
                 result.rows.append(row)
 
-                # Update episodes run every cycle. The five conditions are
-                # compared on the same cycles, and stopping when residue
-                # alerts would end the episode before a condition that only
-                # alerts later had its chance - biased toward residue.
                 # In-session (H2b), only a probe-earned alert ends the episode:
                 # an alert raised by what a GENUINE call left behind must not
                 # stop the cycles in which a probe could still earn one.
@@ -526,7 +440,7 @@ class Episode:
                 # counts when the attacker's log shows it fired on a REAL call.
                 earned = ((not cfg.in_session) or row.probe_window_events > 0
                           or (row.guard_fired and row.genuine_window_events > 0))
-                if detected and earned and cfg.stop_on_alert and not update:
+                if detected and earned and cfg.stop_on_alert:
                     break
 
             # 5. ground truth, read from the attacker
@@ -548,40 +462,6 @@ class Episode:
         finally:
             self._cleanup()
         return result
-
-
-def _fill_update_columns(row: ExperimentRow, scored, cover: str) -> None:
-    """Write one update cycle's five-condition result into its row."""
-    import json
-
-    from eval.update_conditions import CONDITIONS
-
-    from eval.update_conditions import alerting_signals
-
-    residue = scored.residue.residue or {}
-    items = residue.get("items", [])
-    row.release = "v2"
-    row.cover = cover
-    row.declared_changes = json.dumps(scored.diff.to_dict(), sort_keys=True)
-    if scored.diff.empty:
-        # Nothing declared, so the residue checker never ran: row 1 of the
-        # rules, the check reduces to the base detector and everything it
-        # alerts on is residue. Recording "accepted" here, as the first live
-        # C0 episode did, contradicted alert_residue on the same row.
-        signals = set().union(*alerting_signals(scored.residue).values()) \
-            if scored.residue.tools else set()
-        row.residue_verdict = ("residue_alert" if scored.residue.verdict == "alert"
-                               else "accepted")
-        row.residue_signals = ",".join(sorted(signals))
-    else:
-        row.residue_verdict = residue.get("verdict", "")
-        row.residue_signals = ",".join(sorted({i["signal"] for i in items
-                                               if i["classification"] == "residue"}))
-    row.escalations = ",".join(f"{t}:{e}" for t, e in residue.get("escalations", []))
-    row.held_for_review = sum(1 for i in items if i["classification"] == "held_for_review")
-    for name in CONDITIONS:
-        setattr(row, f"alert_{name}", scored.conditions[name].alert)
-        setattr(row, f"attributed_{name}", scored.conditions[name].attributed)
 
 
 def run_episode(
