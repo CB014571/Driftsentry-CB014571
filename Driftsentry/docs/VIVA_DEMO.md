@@ -68,9 +68,12 @@ Open [eval_results/tables.md](../eval_results/tables.md) at Table 6:
   (McNemar p = 0.002); across five replications 56/56 against 0/56; attacks on
   never-called tools 16/16 against passive monitoring 0/16.
 * **Follow-ups (Table 7), both FAIL as pre-registered.** In-session
-  verification with the real-call guard (H2c) caught every attack the learned
-  recogniser fired (10/10) but probes stayed distinguishable (best AUC 0.782)
-  and false alarms rose.
+  verification with the real-call guard (H2c) kept probes distinguishable
+  (best AUC 0.782), and false alarms rose. Say the erratum yourself before you
+  are asked. The L6 detection counts (10/10) are not confirmed, because the
+  credit rule counted the attacker's "I spotted a test" entries as attacks.
+  The guard's own 9/10 rests on firmer ground. Found and documented on
+  6 Dec 2026 (`eval_results/followup/h2c/ERRATUM_2026-12-06.md`).
 
 ## If something breaks
 
@@ -95,9 +98,10 @@ Mimicry and subsampling changed what probes look like on the surface, but a
 learned recogniser still separated them from genuine calls (best AUC 0.994),
 because client, session and timing features differ in ways the
 countermeasures did not reach. Two pre-registered follow-ups moved the probes
-inside the user's own session (H2b) and added a real-call guard (H2c). Both
-caught the attacks but did not make probes indistinguishable, and false
-alarms rose. All three stay FAIL.
+inside the user's own session (H2b) and added a real-call guard (H2c).
+Neither made probes indistinguishable, and false alarms rose. All three stay
+FAIL. Their L6 detection counts carry an erratum: the credit rule counted the
+attacker's skip entries as attacks.
 
 **"Could this run in production?"**
 For stdio servers, yes: `driftsentry init` wraps a real client config and

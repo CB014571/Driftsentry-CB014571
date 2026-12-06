@@ -59,8 +59,16 @@ stays FAIL.
 
 | Follow-up | Verdict | Measured |
 |---|---|---|
-| **H2b:** probes inside the user's own session | **FAIL** | best AUC 0.887; L1 11/11 and L6 10/10 detected; false alarms +8.3 pp |
-| **H2c:** H2b plus continuous watcher, pattern-matched values and the real-call guard | **FAIL** | best AUC 0.782; L1 10/10 and L6 10/10 detected (the guard alone 8/10 and 9/10, with no false alarm); false alarms 9/12 against 3/6, +25 pp, all from behavioural drift |
+| **H2b:** probes inside the user's own session | **FAIL** | best AUC 0.887; L1 11/11 detected, L6 unconfirmed (see erratum below); false alarms +8.3 pp |
+| **H2c:** H2b plus continuous watcher, pattern-matched values and the real-call guard | **FAIL** | best AUC 0.782; L1 10/10 detected, L6 unconfirmed (see erratum below; the guard alone 8/10 and 9/10, with no false alarm); false alarms 9/12 against 3/6, +25 pp, all from behavioural drift |
+
+**Erratum (6 Dec 2026).** The L6 detection counts for H2b and H2c are not confirmed:
+the rule that credited a detection counted the attacker's `probe-skip` entries (written
+when it spots a test and stays honest) as if they were attacks, and the per-event logs
+were not kept. L1 counts and every verdict are unaffected. Details:
+[ERRATUM_2026-12-06.md](Driftsentry/eval_results/followup/h2c/ERRATUM_2026-12-06.md).
+The clean-server false alarms in H2c have a found cause too (empty probe values that
+cannot be redacted), fixed in probe generator `kpg-v2`.
 
 **Limits.** The embedding threshold is provisional (ratio 1.5), and the
 behavioural signals cause every benign false alarm measured.

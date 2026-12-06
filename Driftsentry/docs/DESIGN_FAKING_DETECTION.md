@@ -17,20 +17,30 @@ a probe from a real call.
 | H1 | **PASS** | Probes give themselves away. Client, session and timing features separate probes from genuine calls at AUC 0.95 to 1.00, and a server that uses them drops recall from 100% to 0%. |
 | H2 | **FAIL** | Hiding the probes (host mimicry, traffic mimicry, subsampling) did not work: best AUC 0.994. |
 | H2b | **FAIL** | Moving the probes into the user's own session lowered the AUC to 0.887, but not to 0.6, and false alarms rose. |
-| H2c | **FAIL** | Adding the real-call guard caught every fired attack (10/10 at L1 and L6), but probes stayed recognisable (AUC 0.782) and false alarms rose 25 pp. |
+| H2c | **FAIL** | Adding the real-call guard: L1 caught 10/10 (the guard alone 8/10). Probes stayed recognisable (AUC 0.782) and false alarms rose 25 pp. The L6 counts are unconfirmed (point 2). |
 
 Three iterations tried to **hide the test**. All three failed on the same
-criterion: a server can still learn what a test looks like. Two facts in the
-H2c data point at a different route:
+criterion: a server can still learn what a test looks like. Three facts in the
+H2b and H2c data point at a different route:
 
 1. **The guard has a blind spot it states itself** (`guard.py`): an attack
    that only changes the *values* in a real answer (silent tamper) leaves no
    side effect, so nothing on the real-call side can tell a wrong answer from
    a right one without a reference.
-2. **No H2c attacker actually faked.** In every L6 episode whose attack fired,
-   the attacker also fired inside probe windows (`probe_window_events = 9` in
-   all 10). The recogniser was too weak to hold back, so H2c never faced a
-   server that reliably behaves when tested. The hard case was never measured.
+2. **Whether the L6 attacker faked was never measured properly.**
+   * The L6 attacker did hold back. It logged 6 to 10 `probe-skip` entries per
+     episode in H2b and H2c, against 9 probe calls a cycle.
+   * The rule that credited a detection counted every attacker entry inside a
+     probe window, skips included. So "caught by the probes, 10/10 at L6" may
+     count probes the attacker spotted and did *not* attack. The per-event
+     logs were not kept, so the true figure cannot be recovered.
+   * This is documented as an erratum
+     (`eval_results/followup/h2c/ERRATUM_2026-12-06.md`). The verdicts were
+     FAIL for other reasons and stay FAIL.
+   * The consequence for this design: a server that behaves when it is tested
+     is exactly the case Gap 1's earlier experiments could not settle. H5
+     counts only acts of attack (`attack_events_in_windows`), and the `oracle`
+     spotter guarantees the case arises.
 3. **The false alarms were not the guard's.** The guard fired on no benign
    episode. All 9 in-session false alarms came from `behavioural_drift`, which
    compares probe answers with the approval baseline:

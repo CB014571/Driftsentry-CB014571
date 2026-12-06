@@ -185,6 +185,8 @@ Designed after H2 failed; each frozen with a sha256 before its data. H2 stays FA
 
 A follow-up that passes shows the weakness was fixable; it does not turn the original FAIL into a PASS.
 
+Erratum (6 Dec 2026). The L6 recall figures for H2b and H2c are not confirmed. The rule that credited a detection to the probes (or the guard) counted every attacker event in the call's window, including `probe-skip`, which the attacker writes when it spots a test and stays honest. Every L6 episode logged 6 to 10 skips against 9 probe calls, and the per-event logs were not kept. L1 figures are unaffected (no skips). The FAIL verdicts do not depend on these figures. See `eval_results/followup/h2c/ERRATUM_2026-12-06.md`.
+
 ## Outstanding
 
 Every table above is populated.
