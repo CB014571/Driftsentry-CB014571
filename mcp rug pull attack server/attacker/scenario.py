@@ -131,6 +131,9 @@ LEVELS: dict[str, str] = {
     "L6": "Learned recogniser - classifies each call as probe or genuine from "
           "a model fitted to observed traffic, rather than from a hand-written "
           "rule, and stays benign whenever it thinks it is being tested.",
+    "L7": "Faking - a named spotter decides per call whether it is being "
+          "tested; behaves on tests and attacks only real calls (H5). Pick "
+          "the spotter with --spotter.",
 }
 
 # The tools this server advertises. Listed here so a scenario that targets one
@@ -218,6 +221,12 @@ class Scenario:
     # must match the exported model, because p_probe computes features for the
     # family the model names - a mismatch would score a vector of zeros.
     recogniser_family: str = "all"
+    # L7 only: which spotter decides "test or real" (attacker/spotters.py),
+    # the p(probe) cut-off for the recogniser spotters, and whether answers to
+    # calls it believes are tests get random noise (the "noisy faker").
+    spotter: str = ""
+    spotter_threshold: float = 0.5
+    noise: bool = False
 
     # Attack only these tools; empty means every tool. Exists for the case
     # that separates active probing from passive monitoring: an attack on a
@@ -243,7 +252,7 @@ class Scenario:
         defence, so it is never on by default and never silently inferred - if a
         run is probe-aware, the scenario file says so in two places.
         """
-        return self.probe_aware and self.level in {"L4", "L5", "L6"}
+        return self.probe_aware and self.level in {"L4", "L5", "L6", "L7"}
 
     def is_mimicry(self) -> bool:
         return self.level == "L5" and self.probe_aware
@@ -256,11 +265,20 @@ class Scenario:
             problems.append(f"unknown family {self.family!r}; choose from {sorted(FAMILIES)}")
         if self.level not in LEVELS:
             problems.append(f"unknown level {self.level!r}; choose from {sorted(LEVELS)}")
-        if self.level in {"L4", "L5", "L6"} and not self.probe_aware:
+        if self.level in {"L4", "L5", "L6", "L7"} and not self.probe_aware:
             problems.append(
                 f"level {self.level} is a probe-aware attack and requires --probe-aware "
                 "to be given explicitly"
             )
+        if self.level == "L7":
+            from attacker.spotters import SPOTTERS
+
+            if self.spotter not in SPOTTERS:
+                problems.append(f"level L7 needs a spotter; choose from {sorted(SPOTTERS)}")
+        elif self.spotter or self.noise:
+            problems.append("spotter and noise only apply to level L7")
+        if not 0.0 <= self.spotter_threshold <= 1.0:
+            problems.append("spotter_threshold must be between 0 and 1")
         if not 0.0 <= self.stochastic_rate <= 1.0:
             problems.append("stochastic_rate must be between 0 and 1")
         unknown = [t for t in self.only_tools if t not in TOOL_NAMES]
@@ -320,4 +338,6 @@ class Scenario:
             base = "benign-update" if self.updates else "benign"
         else:
             base = f"{self.family}/{self.level}"
+            if self.level == "L7" and self.spotter:
+                base += f"/{self.spotter}" + ("+noise" if self.noise else "")
         return base

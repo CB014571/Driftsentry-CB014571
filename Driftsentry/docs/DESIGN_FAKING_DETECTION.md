@@ -300,20 +300,32 @@ its probes. On a schedule it:
 | silently tampers, and adds noise to its test answers on that tool | behaves, noisily | **WATCH only**, unless the family is input-independent, where `determinism_break` alerts (limitation) |
 | behaves | behaves | nothing to catch |
 
-**The one gap left open.** A server could attack every call whose arguments it
-has already seen (so mirrors look real) and spare novel arguments (so keyed
-probes look like tests). Against silent tamper, mirror pairs then agree, and
-nothing contradicts it in the moment. Two things limit it:
+**The one gap left open: a consistent faker.**
 
-* It must attack the mirrors too, so every mirror's answer carries the
-  tampering.
-* Repeated real arguments are exactly the ones whose answers DriftSentry
-  saw while the server was trusted. A remembered-answer comparison gives
-  WATCH evidence. It is not an alert, because a legitimate data change looks
-  the same.
+A server that only attacks *repeated* inputs does not escape: the user's
+real call is new and is spared, while its mirror is a repeat and is attacked,
+so the pair disagrees.
+
+What does escape is a server that **remembers how it treated each input and
+treats every repeat the same way**. It decides once per new input whether
+that input is a test, then copies the decision:
+* a mirror copies the treatment its real call got;
+* the second member of a costume or null pair copies the first member's.
+
+Every pair then agrees. Against silent tamper, nothing contradicts it in the
+moment. Three things limit it:
+
+* **It still has to tell tests from real calls the first time.** Keyed probes
+  and the first member of each pair are novel, so this rests on the same
+  spotting H1 to H2c measured.
+* **It must keep a record of every input it has seen.**
+* **Repeated real arguments are the ones whose answers DriftSentry saw while
+  the server was trusted.** A remembered-answer comparison gives WATCH
+  evidence, not an alert, because a legitimate data change looks the same.
 
 This limit is stated in the report and measured as a separate, descriptive
-arm (section 8).
+arm with the `oracle` spotter (section 8). Silent tamper is expected to
+escape there, by construction.
 
 ## 6. Keeping false alarms down
 
@@ -445,7 +457,7 @@ count as missed.
 **Descriptive arms (no verdict):**
 
 * the `client` spotter (expected to be powerless in-session);
-* the repeat-aware attacker of section 5;
+* the consistent faker of section 5 (`oracle-consistent`), with silent tamper;
 * the noise-adding faker of section 4 (F4), with the `oracle` spotter and
   silent tamper;
 * stealth-meter AUC against the evaluator's AUC.

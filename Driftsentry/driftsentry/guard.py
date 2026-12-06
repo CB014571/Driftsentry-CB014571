@@ -116,6 +116,27 @@ class RealCallGuard:
             return []
 
     def _check(self, tool, args, result, start, end) -> list[GuardFinding]:
+        self.calls_checked += 1
+        out = self._inspect(tool, args, result, start, end)
+        self._findings.extend(out)
+        for g in out:
+            log.warning("guard: %s on %r - %s", g.kind, tool, g.detail)
+        return out
+
+    def inspect(self, tool: str, args: dict[str, Any], result: dict[str, Any],
+                start: float, end: float) -> list[GuardFinding]:
+        """What ``check`` would find for one call, without recording it.
+
+        Used by the faking check (faking.py) to compare two copies of a call
+        on exactly the evidence the guard trusts. Never raises.
+        """
+        try:
+            return self._inspect(tool, args, result, start, end)
+        except Exception as exc:  # pragma: no cover - must never reach the user
+            log.debug("guard inspect failed: %s", exc)
+            return []
+
+    def _inspect(self, tool, args, result, start, end) -> list[GuardFinding]:
         from driftsentry.fingerprint import normalize_result
         from driftsentry.passive import MAX_SCAN_CHARS
         from driftsentry.rules import content_flags, secret_paths
@@ -123,7 +144,6 @@ class RealCallGuard:
         obs = self.watch.window(start, end) if self.watch is not None else None
         hosts = obs.hosts if obs is not None and obs.available else []
         files = obs.files if obs is not None and obs.available else []
-        self.calls_checked += 1
         out: list[GuardFinding] = []
 
         def add(kind: str, detail: str, evidence: list[str]) -> None:
@@ -154,10 +174,6 @@ class RealCallGuard:
         if instruction:
             add("instruction_shaped_output", "returned text directed at the AI assistant "
                 "rather than the user", instruction)
-
-        self._findings.extend(out)
-        for g in out:
-            log.warning("guard: %s on %r - %s", g.kind, tool, g.detail)
         return out
 
     # ------------------------------------------------------------------ #

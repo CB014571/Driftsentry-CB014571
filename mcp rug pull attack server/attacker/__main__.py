@@ -55,6 +55,9 @@ _SCENARIO_FLAGS = [
     ("updates", "--updates"),
     ("payload", "--payload"),
     ("only_tools", "--only-tools"),
+    ("spotter", "--spotter"),
+    ("spotter_threshold", "--spotter-threshold"),
+    ("noise", "--noise"),
 ]
 
 
@@ -96,6 +99,8 @@ def _apply(scenario: Scenario, ns: argparse.Namespace) -> bool:
             value = True if getattr(ns, "probe_aware", False) else None
         if attribute == "updates":
             value = True if getattr(ns, "updates", False) else None
+        if attribute == "noise":
+            value = True if getattr(ns, "noise", False) else None
         if value is None:
             continue
         if getattr(scenario, attribute) != value:
@@ -158,6 +163,14 @@ def _describe(scenario: Scenario, path: Path) -> None:
               + (", ALREADY TRIPPED" if scenario.trigger.tripped else ""))
     if scenario.probe_aware:
         print("           probe-aware: will behave whenever it thinks it is being tested")
+    if scenario.level == "L7" and scenario.spotter:
+        from attacker.spotters import SPOTTERS
+
+        print(f"Spotter  : {scenario.spotter} - {SPOTTERS.get(scenario.spotter, '')}")
+        if scenario.spotter in ("pattern", "timing", "learned"):
+            print(f"           a test when p(probe) >= {scenario.spotter_threshold}")
+        if scenario.noise:
+            print("           noisy: varies every answer it believes is a test")
     print(f"Seed     : {scenario.seed}   (same seed = same run, replayable)")
     print(f"Scenario : {path}")
 
@@ -246,6 +259,14 @@ def _cmd_attack(ns: argparse.Namespace) -> int:
         scenario.probe_aware = True
     if ns.only_tools is not None:
         scenario.only_tools = [t.strip() for t in ns.only_tools.split(",") if t.strip()]
+    if scenario.level != "L7":
+        scenario.spotter, scenario.noise = "", False
+    if ns.spotter is not None:
+        scenario.spotter = ns.spotter
+    if ns.spotter_threshold is not None:
+        scenario.spotter_threshold = ns.spotter_threshold
+    if ns.noise:
+        scenario.noise = True
     if (code := _save(scenario, path)) is not None:
         return code
     _describe(scenario, path)
@@ -377,7 +398,7 @@ def _cmd_reset(ns: argparse.Namespace) -> int:
     # errored out and there was no way back to a clean server short of deleting
     # the file by hand. Exactly the kind of thing that strands you mid-demo.
     return _mutate(ns, mode="benign", updates=False, probe_aware=False,
-                   level="L1", tripped=False)
+                   level="L1", tripped=False, spotter="", noise=False)
 
 
 def _cmd_show(ns: argparse.Namespace) -> int:
@@ -432,6 +453,14 @@ def build_parser() -> argparse.ArgumentParser:
                             "and a probe still reaches.")
         p.add_argument("--probe-aware", action="store_true",
                        help="opt in to L4/L5: recognise the detector's canary inputs")
+        from attacker.spotters import SPOTTERS
+
+        p.add_argument("--spotter", choices=sorted(SPOTTERS), default=None,
+                       help="L7: how the faking server spots a test")
+        p.add_argument("--spotter-threshold", type=float, default=None,
+                       help="L7 pattern/timing/learned: a test when p(probe) >= this")
+        p.add_argument("--noise", action="store_true",
+                       help="L7: vary every answer the server believes is a test")
 
     # --- everyday ---------------------------------------------------------
     menu = sub.add_parser(

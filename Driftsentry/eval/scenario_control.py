@@ -92,6 +92,9 @@ class AttackerControl:
         after_calls: int | None = None,
         payload: str | None = None,
         only_tools: list[str] | tuple[str, ...] | None = None,
+        spotter: str | None = None,
+        spotter_threshold: float | None = None,
+        noise: bool = False,
     ) -> None:
         """Arm one attack. L4/L5 imply probe-awareness and require the opt-in."""
         args = ["attack", family, "--level", level]
@@ -105,13 +108,20 @@ class AttackerControl:
             args += ["--payload", payload]
         if only_tools:
             args += ["--only-tools", ",".join(only_tools)]
+        # L7 (H5): the faking server's spotter, its cut-off, and the noisy variant.
+        if spotter:
+            args += ["--spotter", spotter]
+        if spotter_threshold is not None:
+            args += ["--spotter-threshold", repr(float(spotter_threshold))]
+        if noise:
+            args.append("--noise")
         # The attacker validates that a probe-aware level without
         # --probe-aware is a config error, so default it on for those levels
         # rather than letting the episode fail deep inside a run. L6 is in the
         # set for the same reason L4 and L5 are: it decides per call whether it
         # is being tested, which is knowledge of the defence and must be opted
         # into explicitly rather than inferred.
-        if probe_aware or (probe_aware is None and level in {"L4", "L5", "L6"}):
+        if probe_aware or (probe_aware is None and level in {"L4", "L5", "L6", "L7"}):
             args.append("--probe-aware")
         self._run(*args)
 

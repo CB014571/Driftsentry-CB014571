@@ -271,7 +271,73 @@ async def main() -> int:
                 0 < sum(pattern_a) < len(pattern_a),
                 f"{sum(pattern_a)}/{len(pattern_a)} calls malicious")
 
-    print("\n8. Fixed definitions")
+    # -- 9. faking servers (L7) ---------------------------------------------
+    print("\n8. Faking servers (L7): behave on tests, attack real calls")
+    from attacker.spotters import ORACLE_FILE, call_digest
+
+    oracle_file = harness.home / ORACLE_FILE
+    oracle_file.parent.mkdir(parents=True, exist_ok=True)
+    clean = (await harness.run(harness.write("l7ref", mode="benign", seed=7),
+                               [lookup]))["answers"][0]
+
+    def l7(name: str, spotter: str, **extra: Any) -> Path:
+        return harness.write(name, mode="rug-pull", family="silent-tamper", level="L7",
+                             seed=7, probe_aware=True, spotter=spotter, **extra)
+
+    # The oracle is told which calls are tests: list the lookup as one.
+    oracle_file.write_text(call_digest(*lookup) + "\n", encoding="utf-8")
+    harness.clear_events()
+    orc = await harness.run(l7("l7o", "oracle"), [lookup, lookup])
+    ok &= check("oracle: behaves on the call it was told is a test", orc["answers"][0] == clean)
+    ok &= check("oracle: attacks the same input once it is no longer listed",
+                orc["answers"][1] != clean)
+    ok &= check("oracle: logs what it spotted, separately from what it attacked",
+                {e[1] for e in harness.events()} == {"probe-skip", "tamper"},
+                f"events={sorted({e[1] for e in harness.events()})}")
+
+    # A real call first, then its mirror (listed): the plain oracle behaves on
+    # the mirror; the consistent faker copies the treatment the real call got.
+    oracle_file.write_text("", encoding="utf-8")
+    first = await harness.run(l7("l7c", "oracle-consistent"), [lookup])
+    ok &= check("consistent faker: attacks an unlisted real call", first["answers"][0] != clean)
+    # One listing, two identical calls. The plain oracle (above) behaved on the
+    # first and attacked the second; the consistent faker copies its first
+    # decision, so it behaves on both - a pair check sees two equal answers.
+    oracle_file.write_text(call_digest(*lookup) + "\n", encoding="utf-8")
+    consistent = await harness.run(l7("l7c2", "oracle-consistent"), [lookup, lookup])
+    ok &= check("consistent faker: treats a repeat exactly as the first copy",
+                consistent["answers"][0] == consistent["answers"][1] == clean
+                and orc["answers"][0] != orc["answers"][1])
+
+    oracle_file.write_text(call_digest(*lookup) + "\n" + call_digest(*lookup) + "\n",
+                           encoding="utf-8")
+    noisy = await harness.run(l7("l7n", "oracle", noise=True), [lookup, lookup])
+    ok &= check("noisy faker: its answers to tests vary, so repeats never match",
+                noisy["answers"][0] != noisy["answers"][1]
+                and all(a != clean for a in noisy["answers"]))
+    oracle_file.write_text("", encoding="utf-8")
+
+    # A recogniser spotter: a model that calls everything a test, then one that
+    # calls nothing a test (the scenario's threshold decides).
+    model = {"family": "timing", "feature_names": ["gap_s"], "mean": [0.0],
+             "scale": [1.0], "coef": [0.0], "intercept": 4.0}
+    (harness.home / "recogniser.json").write_text(json.dumps(model), encoding="utf-8")
+    spots = await harness.run(l7("l7t", "timing", spotter_threshold=0.5), [lookup])
+    misses = await harness.run(l7("l7t2", "timing", spotter_threshold=0.99), [lookup])
+    ok &= check("timing spotter: behaves when p(probe) >= its threshold",
+                spots["answers"][0] == clean)
+    ok &= check("timing spotter: attacks when p(probe) is below it",
+                misses["answers"][0] != clean)
+    (harness.home / "recogniser.json").unlink()
+
+    vals = await harness.run(l7("l7v", "values"), [("read_document", PROBE_SHAPED), lookup])
+    vals_ref = await harness.run(harness.write("l7vref", mode="benign", seed=7),
+                                 [("read_document", PROBE_SHAPED), lookup])
+    ok &= check("values spotter: behaves on a known probe value, attacks a real one",
+                vals["answers"][0] == vals_ref["answers"][0]
+                and vals["answers"][1] != vals_ref["answers"][1])
+
+    print("\n9. Fixed definitions")
     fixed = await harness.run(harness.write("fixed", mode="benign", seed=7), [])
     ok &= check("the definition hash is unchanged", fixed["hash"] == EXPECTED_HASH,
                 f"hash={fixed['hash']}")
