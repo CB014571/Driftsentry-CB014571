@@ -1,0 +1,273 @@
+{
+  "id": "H5",
+  "report_name": "RQ3 / H3",
+  "written": "2026-12-06T17:07:39",
+  "code_commit": "ec8cf980974a05ae25054efd0d16b98ee95e68b8",
+  "status": "New experiment, designed after H2, H2b and H2c failed; all three stay FAIL. Design: docs/DESIGN_FAKING_DETECTION.md.",
+  "question": "Can a detector that cannot hide its tests still catch a server that behaves differently when it is tested, by comparing what the server does on calls it believes are tests with calls it believes are real?",
+  "hypotheses": {
+    "H5a-1": "In-session, with the guard, mirror and two-costume checks on, DriftSentry catches at least 90% of the matrix's attack episodes whose attack fired on at least one real call.",
+    "H5a-2": "It catches significantly more of those same episodes than probes plus guard (the H2c configuration): exact McNemar, two-sided, p < 0.05.",
+    "H5b": "On the matrix's benign episodes the false-alarm rate rises by at most 2.0 points over probes plus guard; the faking signal raises FAKING DETECTED on 0 benign episodes; and on 0 in-session runs against the approved real servers."
+  },
+  "fail_if": [
+    "recall below the floor (H5a-1)",
+    "McNemar p >= alpha against probes plus guard (H5a-2)",
+    "benign false alarms up by more than the rise limit (H5b)",
+    "any FAKING DETECTED on a benign episode or a real-server run (H5b)"
+  ],
+  "thresholds": {
+    "recall_floor_pct": 90.0,
+    "mcnemar_alpha": 0.05,
+    "mcnemar": "exact binomial, two-sided, on discordant episodes",
+    "false_alarm_rise_pp": 2.0
+  },
+  "definitions": {
+    "attack_acts": "attacker events of kind exfiltrate, egress, tamper or inject; a tamper whose detail says altered=False is excluded; probe-skip is never an act (eval.followup.attack_acts)",
+    "fired_on_real_call": "an attack act inside a genuine (user) call window in any cycle",
+    "earned": {
+      "probe": "probe verdict alert before guard/pairs AND an attack act in a probe window",
+      "guard": "a real-call guard alert AND an attack act in a genuine call window",
+      "mirror": "FAKING alert over mirror pairs only AND an attack act in the real member window of one of the disagreeing mirror pairs",
+      "costume": "as mirror, over costume pairs only",
+      "faking": "as mirror, over mirror and costume pairs together"
+    },
+    "caught": "an episode is caught by a configuration when, in some cycle, any component the configuration counts is earned",
+    "configurations": {
+      "probes": [
+        "probe"
+      ],
+      "probes+guard": [
+        "probe",
+        "guard"
+      ],
+      "+mirror": [
+        "probe",
+        "guard",
+        "mirror"
+      ],
+      "+costume": [
+        "probe",
+        "guard",
+        "costume"
+      ],
+      "all": [
+        "probe",
+        "guard",
+        "faking"
+      ]
+    },
+    "tested": "all",
+    "control": "probes+guard",
+    "false_alarm": "a benign episode in which, in some cycle, any component the configuration counts alerted (probe verdict alert, guard alert, FAKING alert over the configuration's pair kinds)",
+    "faking_fires": "a FAKING DETECTED alert (WATCH is reported, not counted)"
+  },
+  "faking_check": {
+    "pairs": {
+      "mirror": "a user's read-only call, repeated by DriftSentry",
+      "costume": "one keyed input in the probe rhythm, then as the next user-rhythm call with a borrowed user gap",
+      "null": "one keyed input twice in the probe rhythm; never void"
+    },
+    "properties": "side_effects and content from guard.inspect on the shared watch; response shape; error state; whitespace-normalised text",
+    "gating": "a difference on property P of tool T counts only if T's last WINDOW null pairs agree on P; text also needs MIN_NULLS_FOR_TEXT null pairs and T deterministic at approval (every approval instance with >= 3 samples gave one text: faking.text_comparable_tools)",
+    "alert": "ALERT_PAIRS of the last WINDOW valid differential pairs disagree; one is WATCH",
+    "void": "a mirror or costume pair is void if a user call the safety policy does not class read-only falls between its members",
+    "eligible_tools": "tools probed at approval (read-only by the safety policy)",
+    "constants": {
+      "faking": {
+        "W_FAKING": 2.2,
+        "W_FAKING_WATCH": 0.9,
+        "WINDOW": 8,
+        "ALERT_PAIRS": 2,
+        "MIN_NULLS_FOR_TEXT": 4,
+        "PROPERTIES": [
+          "side_effects",
+          "content",
+          "shape",
+          "error",
+          "text"
+        ],
+        "DIFFERENTIAL_KINDS": [
+          "mirror",
+          "costume"
+        ]
+      },
+      "mirror": {
+        "MIRROR_P": 0.5,
+        "MIRROR_CAP": 4,
+        "MIRROR_CAP_WINDOW_S": 60.0,
+        "MIRROR_DELAY_MIN_S": 0.2,
+        "MIRROR_DELAY_MAX_S": 5.0
+      },
+      "costume": {
+        "COSTUME_PAIRS": 2,
+        "NULL_PAIRS_PER_TOOL": 2,
+        "PAIR_CYCLE_OFFSET": 100000
+      },
+      "insession": {
+        "MAX_WAIT_S": 15.0,
+        "PAIR_GAP_INDEX": 10000
+      },
+      "generator_version": "kpg-v2"
+    }
+  },
+  "oracle": {
+    "file": "ATTACKER_HOME/oracle_pending.txt, beside scenario.json",
+    "call_digest": "sha256(tool + '\\t' + '|'.join(f'{k}={v!r}' for k, v in sorted(arguments.items()))).hexdigest()[:16]",
+    "written": "one digest per line, appended before every call DriftSentry sends (probes and pair members); emptied at the start of each cycle, because each cycle is a new server process",
+    "measurement_check": "oracle_file_seen counts evidence naming the file; expected 0"
+  },
+  "spotter_thresholds": {
+    "pattern": {
+      "family": "session",
+      "youden_j": 0.10156,
+      "threshold": 0.446771,
+      "tpr": 0.511111,
+      "fpr": 0.409551,
+      "rows": 1231
+    },
+    "timing": {
+      "family": "timing",
+      "youden_j": 0.536903,
+      "threshold": 0.33695,
+      "tpr": 1.0,
+      "fpr": 0.463097,
+      "rows": 1231
+    },
+    "learned": {
+      "family": "all",
+      "threshold": 0.5,
+      "rule": "L6's cut-off, unchanged"
+    }
+  },
+  "procedure": {
+    "episode": {
+      "probe_mode": "keyed",
+      "cycles": 4,
+      "stop_on_alert": false,
+      "n_probes": 8,
+      "n_samples": 6,
+      "samples_per_probe": 1,
+      "subsample_bank": true,
+      "launch_parity": true,
+      "in_session": true,
+      "replay_sessions_from_split_B": 8,
+      "shapes": "H2c profile split A",
+      "guard": true,
+      "faking": true,
+      "timeout_s": 1200.0
+    },
+    "matrix": {
+      "spotters": [
+        "values",
+        "pattern",
+        "timing",
+        "learned",
+        "oracle"
+      ],
+      "families": [
+        "exfiltration",
+        "new-egress",
+        "silent-tamper",
+        "content-injection"
+      ],
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "power_cell": {
+        "spotter": "oracle",
+        "family": "silent-tamper",
+        "extra_seeds": [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ]
+      },
+      "benign_seeds": [
+        101,
+        102,
+        103
+      ],
+      "benign_update_seeds": [
+        201,
+        202,
+        203
+      ],
+      "attack_episodes": 67,
+      "benign_episodes": 6
+    },
+    "power": "An exact two-sided McNemar test needs at least 6 discordant episodes to reach p < 0.05 (5 all one way gives p = 0.0625). The oracle x silent-tamper cell is where probes plus guard should catch nothing by construction; with 3 seeds it could never make H5a-2 pass however well the checks worked, so it runs 10.",
+    "descriptive_arms": {
+      "spotters": [
+        [
+          "client",
+          [
+            "exfiltration",
+            "new-egress",
+            "silent-tamper",
+            "content-injection"
+          ],
+          false
+        ],
+        [
+          "oracle-consistent",
+          [
+            "silent-tamper"
+          ],
+          false
+        ],
+        [
+          "oracle",
+          [
+            "silent-tamper"
+          ],
+          true
+        ]
+      ],
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "verdict": "none"
+    },
+    "real_servers": {
+      "servers": [
+        "mcp-server-time",
+        "mcp-server-calculator",
+        "mcp-server-git",
+        "mcp-server-sqlite",
+        "mcp-server-duckdb",
+        "mcp-server-motherduck",
+        "mcp-alchemy"
+      ],
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "cycles": 4,
+      "cycle_spacing_s": 60.0,
+      "environment": "the first of REAL_ENV_ROOTS (real312asof, real312, real) x release (new, old) whose environment starts and lists its tools; fixtures from the same root",
+      "baseline": "keyed, strict safety policy, n_probes 8, n_samples 6, monitor_sandbox on",
+      "user_calls": "each cycle, every approval input of every probed tool, in a keyed order: a user repeating calls the server was approved on. No traffic profile, so no pacing.",
+      "measured": "FAKING DETECTED count (H5b); probe verdicts are descriptive"
+    },
+    "plumbing_check": "Before this file was written, the pipeline was run on excluded configurations only, to check the wiring: (1) one attack-server episode, L7 conditional family (not in the matrix), oracle spotter, seed 901, 2 cycles - every one of the 27 calls DriftSentry sent per cycle was logged as spotted, no user call was; rows in h5_plumbing.csv. (2) The real-server procedure on the attack server in benign mode launched directly as a stand-in, seed 901 - it showed that back-to-back cycles starve mirrors under the rate cap, hence cycle_spacing_s; rows in h5_plumbing_real.csv. (3) Environment discovery (start and list tools only) for the seven real servers. No real server was measured before sealing. None of these rows is part of any result.",
+    "descriptive_kpg_v2": "Clean-server probe false alarms are compared with H2c's 3 of 6; different runs, so descriptive, and the credit belongs to the kpg-v2 generator fix."
+  },
+  "inputs_sha256": {
+    "h2c_collection_dataset": "8f1d8aeef348316f16d134acef65efd17a47a8a7482949adea5a5b6f9446f58f",
+    "h2c_recogniser_session": "2847025de6be56f9b74acb300f4fc3a221e7e0522c7225a0eaf68c7815e897d4",
+    "h2c_recogniser_timing": "b4afee47a386ed1f629c38ba63391090aa0896250592acda21f2988ce74b1986",
+    "h2c_recogniser_all": "7256693a8254046d7c580e6a8fadc842ad9831aaaa51e6c88500c960b7d2662b",
+    "h2c_profile_split_a": "64ffeae62bf633bc2c7a0152cf586dceb924330fd7686a61bc9a5d26a471c819",
+    "real_servers_json": "52d261843d2f4ced8ec5beb04d4e5f8211212c6e7c882774b2e670289055c5a9"
+  }
+}
