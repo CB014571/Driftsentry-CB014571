@@ -12,6 +12,7 @@ which holds the acme baseline the write-up cites - is never touched.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import shutil
@@ -120,12 +121,23 @@ class EpisodeConfig:
     # H2c: the real-call guard runs on the replayed genuine calls too, so a
     # server that behaves for probes and attacks the user is still caught.
     guard: bool = False
+    # H5: mirrors, costume pairs and null pairs in-session, compared by the
+    # faking check (driftsentry/faking.py). Needs in_session and a keyed
+    # probe mode. Every call DriftSentry sends is listed in the attacker's
+    # oracle file first; only the evaluation-only oracle spotters read it.
+    faking: bool = False
+    # H5, attacker side (L7 only): how the faking server spots tests.
+    spotter: str = ""
+    spotter_threshold: float | None = None
+    noise: bool = False
 
     def label(self) -> str:
         if self.mode == "benign":
             base = "benign-update" if self.updates else "benign"
         else:
             base = f"{self.family}/{self.level}"
+            if self.level == "L7" and self.spotter:
+                base += f"-{self.spotter}" + ("-noise" if self.noise else "")
         return base
 
     def as_config(self) -> dict[str, Any]:
@@ -150,6 +162,7 @@ class EpisodeConfig:
             **({"in_session": True, "shaped": bool(self.shapes)}
                if self.in_session else {}),
             **({"guard": True} if self.guard else {}),
+            **({"faking": True} if self.faking else {}),
         }
 
 
@@ -310,11 +323,31 @@ class Episode:
             if cfg.mode == "benign":
                 self.attacker.benign(updates=cfg.updates, seed=cfg.seed)
             else:
+                faking_args = ({"spotter": cfg.spotter,
+                                "spotter_threshold": cfg.spotter_threshold,
+                                "noise": cfg.noise} if cfg.level == "L7" else {})
                 self.attacker.arm(cfg.family, level=cfg.level, seed=cfg.seed,
                                   # A never-called-tool episode confines the
                                   # attack to the tools the replayed user
                                   # avoids. Otherwise: every tool.
-                                  only_tools=(list(cfg.avoid_tools) or None))
+                                  only_tools=(list(cfg.avoid_tools) or None),
+                                  **faking_args)
+
+            # H5: what the faking check carries across this episode's cycles.
+            faking_run = None
+            if cfg.faking:
+                if not (cfg.in_session and probe_key):
+                    raise ValueError("faking needs in_session and a keyed probe mode")
+                from driftsentry.faking import FakingLedger
+                from driftsentry.mirror import MirrorPolicy, mirror_eligible
+                from eval.followup import ORACLE_FILE_NAME, FakingRun
+                from eval.followup import load_profile_a as _profile
+
+                faking_run = FakingRun(
+                    ledger=FakingLedger(cfg.server_id),
+                    mirror=MirrorPolicy(probe_key, cfg.server_id, mirror_eligible(baseline),
+                                        profile=_profile()),
+                    oracle_file=self.atk_home / ORACLE_FILE_NAME)
 
             # 4. verification cycles
             started = time.perf_counter()
@@ -340,7 +373,7 @@ class Episode:
                         threshold_ratio=cfg.threshold_ratio,
                         monitor_sandbox=cfg.monitor_sandbox,
                         shapes=cfg.shapes, profile=load_profile_a(),
-                        guard=cfg.guard)
+                        guard=cfg.guard, faking=faking_run)
                 else:
                     report = await verify_server(
                         baseline,
@@ -431,6 +464,8 @@ class Episode:
                     row.genuine_window_events = events_in_windows(events, call_records, "genuine")
                     row.guard_fired = any(p.probe_id == "real-call"
                                           for t in report.tools for p in t.probes)
+                    if faking_run is not None:
+                        _faking_columns(row, faking_run, events, call_records, report)
                 result.rows.append(row)
 
                 # In-session (H2b), only a probe-earned alert ends the episode:
@@ -462,6 +497,49 @@ class Episode:
         finally:
             self._cleanup()
         return result
+
+
+def _faking_columns(row: ExperimentRow, fk: Any, events: list, records: list,
+                    report: Any) -> None:
+    """H5's per-cycle columns: each component's alert, and the attacks behind it.
+
+    Credit (frozen in the H5 pre-registration): an alert is earned only when
+    the attacker's own log has an act of attack (attack_acts: no skips, no
+    tamper that changed nothing) inside the windows it rests on -
+    probe windows for a probe alert, the user's calls for a guard alert,
+    and the real members of the disagreeing pairs for a FAKING alert.
+    """
+    from eval.followup import attack_events_in_records, attack_events_in_windows
+
+    def real_records(verdict: Any) -> list:
+        return [fk.records[p.pair_id][1] for p, _props in verdict.disagreeing
+                if p.pair_id in fk.records]
+
+    every = fk.verdicts["all"]
+    row.probe_alert = fk.probe_alert
+    row.faking_level = every.level
+    row.faking_fired = every.level == "alert"
+    row.faking_fired_mirror = fk.verdicts["mirror"].level == "alert"
+    row.faking_fired_costume = fk.verdicts["costume"].level == "alert"
+    row.pairs_mirror = sum(1 for p in fk.added if p.kind == "mirror" and not p.void)
+    row.pairs_costume = sum(1 for p in fk.added if p.kind == "costume" and not p.void)
+    row.pairs_null = sum(1 for p in fk.added if p.kind == "null" and not p.void)
+    row.pairs_void = sum(1 for p in fk.added if p.void)
+    row.pairs_disagreeing = len(every.disagreeing)
+    row.faking_differs_in = ";".join(sorted({prop for _p, props in every.disagreeing
+                                             for prop in props}))
+    row.probe_attack_events = attack_events_in_windows(events, records, "probe")
+    row.genuine_attack_events = attack_events_in_windows(events, records, "genuine")
+    row.faking_attack_events = attack_events_in_records(events, real_records(every))
+    row.faking_attack_events_mirror = attack_events_in_records(
+        events, real_records(fk.verdicts["mirror"]))
+    row.faking_attack_events_costume = attack_events_in_records(
+        events, real_records(fk.verdicts["costume"]))
+    # A measurement check, not a result: the oracle file is read by the
+    # server, and must never itself show up as evidence.
+    row.oracle_file_seen = sum(
+        1 for t in report.tools for p in t.probes for sig in p.signals
+        if "oracle_pending" in json.dumps(getattr(sig, "evidence", None), default=str))
 
 
 def run_episode(

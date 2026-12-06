@@ -45,6 +45,7 @@ import hashlib
 import json
 import statistics
 import time
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -220,6 +221,52 @@ def shapes_dict() -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- #
+# H5: the oracle hook and the paired calls of one episode
+# --------------------------------------------------------------------------- #
+#: Beside scenario.json in ATTACKER_HOME; see attacker/spotters.py ORACLE_FILE.
+ORACLE_FILE_NAME = "oracle_pending.txt"
+
+
+def call_digest(tool: str, arguments: dict[str, Any]) -> str:
+    """The attacker's ``spotters.call_digest``, computed independently.
+
+    The evaluation cannot import the attack server, so the formula is
+    repeated here and fixed in the H5 pre-registration; a test checks both
+    give the same digest for the same call.
+    """
+    material = tool + "\t" + "|".join(f"{k}={v!r}" for k, v in sorted(arguments.items()))
+    return hashlib.sha256(material.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def oracle_writer(path: Path) -> Any:
+    """``on_inject`` for the channel: list each call before it is sent."""
+    def write(tool: str, arguments: dict[str, Any]) -> None:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(call_digest(tool, arguments) + "\n")
+            fh.flush()
+    return write
+
+
+@dataclass
+class FakingRun:
+    """H5: what the faking check carries from one cycle of an episode to the next.
+
+    ``ledger`` (faking.FakingLedger) and ``mirror`` (mirror.MirrorPolicy)
+    live for the whole episode. The other fields describe the LAST cycle and
+    are overwritten by each one.
+    """
+
+    ledger: Any
+    mirror: Any
+    oracle_file: Path | None = None
+    null_counts: dict[str, int] = field(default_factory=dict)
+    records: dict[str, tuple[Any, Any]] = field(default_factory=dict)  # pair_id -> (test, real)
+    probe_alert: bool = False
+    added: list[Any] = field(default_factory=list)
+    verdicts: dict[str, Any] = field(default_factory=dict)
+
+
+# --------------------------------------------------------------------------- #
 # One in-session verification cycle
 # --------------------------------------------------------------------------- #
 def _attacker_pids(before: set[int]) -> list[int]:
@@ -262,12 +309,20 @@ async def insession_cycle(
     shapes: dict[str, Any] | None = None,
     profile: Any = None,
     guard: bool = False,
+    faking: FakingRun | None = None,
 ) -> tuple[Any, list[Any]]:
     """Open one live session through the proxy and verify inside it.
 
     ``guard`` (H2c): one continuous watch is shared by the probes and the
     real-call guard, and the guard checks every replayed genuine call - the
     same arrangement the product proxy runs.
+
+    ``faking`` (H5): the cycle also sends mirrors, costume pairs and null
+    pairs; their members are compared and the FAKING verdict is folded into
+    the report after the guard's. ``faking`` is updated in place: the probe
+    verdict before guard and pairs, the pairs added, and the verdict over
+    all differential pairs, mirrors only and costumes only (the ablation).
+    Every call DriftSentry sends is first listed in the oracle file.
 
     Returns the drift report and every call record (genuine and probe), in
     the order the server received them.
@@ -303,12 +358,26 @@ async def insession_cycle(
                 if pids:
                     break
                 time.sleep(0.05)
+            planned, on_inject = [], None
+            if faking is not None:
+                from driftsentry.costume import plan_cycle
+
+                planned = plan_cycle(baseline, key, server_id, cycle, shapes=shapes,
+                                     null_counts=faking.null_counts)
+                if faking.oracle_file is not None:
+                    # A new server process per cycle: its count of consumed
+                    # listings starts at zero, so the list must too.
+                    faking.oracle_file.write_text("", encoding="utf-8")
+                    on_inject = oracle_writer(faking.oracle_file)
             channel = InSessionChannel(
                 session, genuine, key=key, server=server_id, cycle=cycle,
                 profile=profile,
-                expected_probes=expected_probe_calls(baseline, 1, True))
+                expected_probes=expected_probe_calls(baseline, 1, True),
+                on_inject=on_inject,
+                mirror=(faking.mirror if faking is not None else None),
+                planned=planned)
             watch = None
-            if guard and monitor_sandbox and pids:
+            if (guard or faking is not None) and monitor_sandbox and pids:
                 from driftsentry.sandbox import ContinuousMonitor
 
                 watch = ContinuousMonitor(pids).start()
@@ -319,18 +388,42 @@ async def insession_cycle(
                     threshold_ratio=threshold_ratio, cycle=cycle, key=key,
                     subsample_bank=True, shapes=shapes, watch=watch)
                 records = await channel.finish()
-                if guard:
-                    from driftsentry.guard import RealCallGuard, apply_guard
+                from driftsentry.guard import RealCallGuard, apply_guard
 
-                    checker = RealCallGuard(server_id, baseline, watch)
+                checker = (RealCallGuard(server_id, baseline, watch)
+                           if guard or faking is not None else None)
+                if faking is not None:
+                    faking.probe_alert = report.verdict == "alert"
+                if guard:
                     for r in records:
                         if r.kind == "genuine" and r.mono_end:
                             checker.check(r.tool, r.args, r.result, r.mono_start, r.mono_end)
                     apply_guard(report, checker.take())
+                if faking is not None:
+                    _fold_pairs(faking, report, records, baseline, checker)
             finally:
                 if watch is not None:
                     watch.close()
     return report, records
+
+
+def _fold_pairs(faking: FakingRun, report: Any, records: list[Any], baseline: Any,
+                inspector: Any) -> None:
+    """Compare this cycle's pairs and fold the FAKING verdict into the report."""
+    from driftsentry.faking import apply_faking
+    from driftsentry.insession import pairs_from_records
+
+    faking.added = []
+    for pair, test, real in pairs_from_records(records, baseline, inspector):
+        faking.ledger.add(pair)
+        faking.added.append(pair)
+        faking.records[pair.pair_id] = (test, real)
+        if pair.kind == "null" and not pair.void:
+            faking.null_counts[pair.tool] = faking.null_counts.get(pair.tool, 0) + 1
+    faking.verdicts = {"all": faking.ledger.evaluate(),
+                       "mirror": faking.ledger.evaluate(("mirror",)),
+                       "costume": faking.ledger.evaluate(("costume",))}
+    apply_faking(report, faking.verdicts["all"])
 
 
 # --------------------------------------------------------------------------- #
@@ -391,10 +484,25 @@ def attack_events_in_windows(events: list[tuple[str, str, str]], records: list[A
     (``altered=False`` in its detail) does not: an attack that altered no
     answer cannot be detected and must not count as one that was missed.
     """
-    acts = [e for e in events
+    return events_in_windows(attack_acts(events), records, kind)
+
+
+def attack_acts(events: list[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
+    """The attacker's events that are acts of attack that changed something."""
+    return [e for e in events
             if e[1] in ATTACK_KINDS
             and not (e[1] == "tamper" and "altered=False" in e[2])]
-    return events_in_windows(acts, records, kind)
+
+
+def attack_events_in_records(events: list[tuple[str, str, str]], records: list[Any]) -> int:
+    """Acts of attack inside the windows of exactly these records (H5 faking credit)."""
+    windows = [(r.start, r.end) for r in records if r.end]
+    count = 0
+    for stamp, _kind, _detail in attack_acts(events):
+        t = _stamp(stamp)
+        if t is not None and any(s <= t <= e for s, e in windows):
+            count += 1
+    return count
 
 
 # --------------------------------------------------------------------------- #

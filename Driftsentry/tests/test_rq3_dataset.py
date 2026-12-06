@@ -422,8 +422,15 @@ def test_a_fresh_file_writes_the_current_header(tmp_path):
 # existed is therefore an exact prefix of today's header, lines up with every
 # column it has, and must stay resumable - otherwise adding a column would
 # retire every half-finished sweep and restart it from nothing.
-# The columns such a file lacks: the 2 H2b columns and H2c's guard_fired.
-_UPDATE_AND_LATER_COLUMNS = 2 + 1
+# The columns such a file lacks: the 2 H2b columns, H2c's guard_fired, and
+# every column appended since (H5's). Counted from the first H2b column, so
+# appending another column keeps this a file written before H2b.
+def _in_session_and_later() -> int:
+    from eval.record import FIELD_NAMES
+    return len(FIELD_NAMES) - FIELD_NAMES.index("probe_window_events")
+
+
+_UPDATE_AND_LATER_COLUMNS = _in_session_and_later()
 
 
 def _prefix_file(tmp_path, n_dropped):

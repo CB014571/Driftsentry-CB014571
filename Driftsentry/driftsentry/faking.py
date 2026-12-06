@@ -107,6 +107,7 @@ class Pair:
     test: Member
     real: Member
     void: bool = False              # e.g. the user changed state in between
+    pair_id: str = ""
 
     def differences(self) -> set[str]:
         if self.void:

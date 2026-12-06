@@ -41,6 +41,16 @@ Side effects are never mis-attributed
     counts a detection as probe-earned only when the attacker's own log shows
     it fired during a probe call.
 
+Paired calls (H5, off unless asked for)
+    A server that cannot be stopped from recognising tests can still be
+    caught comparing its two behaviours. The channel can mirror a user's
+    read-only call (mirror.py), send a keyed input once in the probe rhythm
+    and once among the user's calls (a costume pair), and send a keyed input
+    twice in the probe rhythm (a null pair, the placebo). faking.py compares
+    the members of each pair. Pair calls, like probes, are sent outside any
+    probe's side-effect window. With nothing planned and no mirror policy,
+    the channel behaves exactly as it did for H2b and H2c.
+
 Two ways to drive it
     In the evaluation the harness owns a client session (through the proxy)
     and replays recorded genuine sessions into it. In deployment the proxy
@@ -62,6 +72,9 @@ log = logging.getLogger("driftsentry.insession")
 #: Longest pause honoured, in seconds. A recorded pause of minutes is a user
 #: who walked away, and would stall verification for no benefit.
 MAX_WAIT_S = 15.0
+#: Gap draws for pair calls use indices from here, so they never repeat the
+#: draw of a probe in the same cycle.
+PAIR_GAP_INDEX = 10_000
 
 
 @dataclass
@@ -79,6 +92,11 @@ class CallRecord:
     mono_start: float = 0.0
     mono_end: float = 0.0
     result: dict[str, Any] = field(default_factory=dict)
+    # H5: the pair this call belongs to, and its role in it. ``kind`` is then
+    # "mirror", "costume" or "null" for DriftSentry's pair calls; a user's
+    # call that was mirrored keeps kind "genuine" and gets role "real".
+    pair_id: str = ""
+    role: str = ""                 # "test" | "real"
 
 
 @dataclass
@@ -103,6 +121,15 @@ class InSessionChannel:
     expected_probes: int = 1
     max_wait_s: float = MAX_WAIT_S
     records: list[CallRecord] = field(default_factory=list)
+    # H5 (all off by default, so H2b and H2c replay exactly):
+    #   on_inject  called with (tool, args) just before EVERY call DriftSentry
+    #              sends - probes and pair members. The evaluation uses it to
+    #              tell the oracle spotter which calls are tests.
+    #   mirror     a mirror.MirrorPolicy: eligible user calls are mirrored.
+    #   planned    costume.PlannedPair list: this cycle's costume and null pairs.
+    on_inject: Any = None
+    mirror: Any = None
+    planned: list[Any] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         from driftsentry.camouflage import _rng
@@ -113,6 +140,26 @@ class InSessionChannel:
         self._opened = time.monotonic()
         self._last_end: float | None = None
         self._probe_index = 0
+        # Pair calls sent in the probe rhythm: each costume pair's test member
+        # and both members of each null pair, in a keyed order. A costume
+        # pair's real member joins the user's calls once its test member has
+        # gone (``_send_test_item``).
+        pair_rng = _rng(self.key, "insession-pairs", self.server, self.cycle)
+        items: list[tuple[str, str, Any]] = []
+        for plan in self.planned:
+            items.append((plan.kind, "test", plan))
+            if plan.kind == "null":
+                items.append((plan.kind, "real", plan))
+        pair_rng.shuffle(items)
+        # A null pair's two members stay in order, so "real" is the second copy.
+        firsts: dict[str, int] = {}
+        for i, (_kind, _role, plan) in enumerate(items):
+            firsts.setdefault(plan.pair_id, i)
+        items = [(k, ("test" if firsts[p.pair_id] == i else "real"), p)
+                 for i, (k, _r, p) in enumerate(items)]
+        self._test_items = items
+        self._pair_index = 0
+        self._mirrors = 0
 
     # -- the ClientSession surface verification uses -----------------------
     async def list_tools(self) -> Any:
@@ -125,11 +172,25 @@ class InSessionChannel:
         ``pace_probe`` after the side-effect window opens, so whatever opening
         it costs is absorbed by the wait instead of being added to it.
         """
-        while self._queue:
-            g, p = len(self._queue), self._probes_left
-            if self._rng.random() >= g / (g + p):
+        if not self._test_items:
+            while self._queue:
+                g, p = len(self._queue), self._probes_left
+                if self._rng.random() >= g / (g + p):
+                    break
+                await self._send_genuine(self._queue.pop(0))
+            return
+        # H5: pair calls in the probe rhythm are a third kind of item. The
+        # next item is drawn uniformly from what remains (user calls, pair
+        # calls, then this probe), so every ordering stays equally likely.
+        while self._queue or self._test_items:
+            g, t, p = len(self._queue), len(self._test_items), self._probes_left
+            x = self._rng.random() * (g + t + p)
+            if x < g:
+                await self._send_genuine(self._queue.pop(0))
+            elif x < g + t:
+                await self._send_test_item(self._test_items.pop(0))
+            else:
                 break
-            await self._send_genuine(self._queue.pop(0))
 
     async def pace_probe(self, tool: str) -> None:
         """Wait until this probe lands a genuine-looking gap after the last call."""
@@ -137,23 +198,37 @@ class InSessionChannel:
 
     async def call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> Any:
         """A probe. Called by verification inside its side-effect window."""
-        record = CallRecord("probe", name, dict(arguments or {}), start=time.time())
+        if self.on_inject is not None:
+            self.on_inject(name, dict(arguments or {}))
+        record = CallRecord("probe", name, dict(arguments or {}), start=time.time(),
+                            mono_start=time.monotonic())
         self.records.append(record)
         try:
-            return await self.session.call_tool(name, arguments or {})
+            result = await self.session.call_tool(name, arguments or {})
+            dump = getattr(result, "model_dump", None)
+            record.result = dump(mode="json") if dump is not None else {}
+            return result
         except Exception:
             record.failed = True
             raise
         finally:
             record.end = time.time()
             self._last_end = time.monotonic()
+            record.mono_end = self._last_end
             self._probes_left = max(1, self._probes_left - 1)
             self._probe_index += 1
 
     async def finish(self) -> list[CallRecord]:
         """Send whatever genuine calls are left, and return every record."""
-        while self._queue:
-            await self._send_genuine(self._queue.pop(0))
+        while self._queue or self._test_items:
+            if not self._test_items:
+                await self._send_genuine(self._queue.pop(0))
+                continue
+            g, t = len(self._queue), len(self._test_items)
+            if self._rng.random() * (g + t) < g:
+                await self._send_genuine(self._queue.pop(0))
+            else:
+                await self._send_test_item(self._test_items.pop(0))
         return self.records
 
     # -- internals -----------------------------------------------------------
@@ -185,22 +260,102 @@ class InSessionChannel:
     async def _send_genuine(self, call: dict[str, Any]) -> None:
         wanted = call.get("proc_age_s") if self._first_call() else call.get("gap_s")
         await self._pace(wanted)
-        record = CallRecord("genuine", call["tool"], dict(call.get("args") or {}),
-                            start=time.time(), mono_start=time.monotonic())
+        pair = call.get("_costume")
+        if pair is not None:
+            # H5: a costume pair's real member, paced like the user's calls.
+            await self._exchange(CallRecord("costume", pair.tool, dict(pair.args),
+                                            start=0.0, pair_id=pair.pair_id, role="real"))
+            return
+        record = CallRecord("genuine", call["tool"], dict(call.get("args") or {}), start=0.0)
+        exception = await self._exchange(record, inject=False)
+        if self.mirror is not None and not exception and self.mirror.decide(record.tool):
+            # H5 F1: DriftSentry's copy of this real call, a user-like pause later.
+            self._mirrors += 1
+            record.pair_id, record.role = f"c{self.cycle}-mirror{self._mirrors}", "real"
+            await self._pace(self.mirror.delay())
+            await self._exchange(CallRecord("mirror", record.tool, dict(record.args),
+                                            start=0.0, pair_id=record.pair_id, role="test"))
+
+    async def _send_test_item(self, item: tuple[str, str, Any]) -> None:
+        """A pair call in the probe rhythm: paced like a probe, outside its window."""
+        from driftsentry.camouflage import gap_from_profile, startup_from_profile
+
+        kind, role, plan = item
+        if self._first_call():
+            wait = startup_from_profile(self.key, self.server, self.cycle, self.profile)
+        else:
+            wait = gap_from_profile(self.key, self.server, self.cycle,
+                                    PAIR_GAP_INDEX + self._pair_index, self.profile)
+        self._pair_index += 1
+        await self._pace(wait)
+        await self._exchange(CallRecord(kind, plan.tool, dict(plan.args), start=0.0,
+                                        pair_id=plan.pair_id, role=role))
+        if kind == "costume":
+            # Its real member is the next of the user-rhythm calls, so no user
+            # call can fall between the two and void the pair; its pause is
+            # borrowed from the user call it goes ahead of.
+            donor = self._queue[0] if self._queue else {}
+            self._queue.insert(0, {"tool": plan.tool, "args": plan.args, "_costume": plan,
+                                   "gap_s": donor.get("gap_s"),
+                                   "proc_age_s": donor.get("proc_age_s")})
+
+    async def _exchange(self, record: CallRecord, *, inject: bool = True) -> bool:
+        """Send one call and fill in its record. Returns True if it raised."""
+        if inject and self.on_inject is not None:
+            self.on_inject(record.tool, dict(record.args))
+        record.start, record.mono_start = time.time(), time.monotonic()
         self.records.append(record)
+        raised = False
         try:
-            result = await self.session.call_tool(call["tool"], call.get("args") or {})
+            result = await self.session.call_tool(record.tool, record.args or {})
             record.text = "\n".join(getattr(b, "text", "") or ""
                                     for b in (getattr(result, "content", None) or []))
             record.failed = bool(getattr(result, "isError", False))
             dump = getattr(result, "model_dump", None)
             record.result = dump(mode="json") if dump is not None else {}
-        except Exception as exc:  # noqa: BLE001 - a failed user call is still traffic
-            record.text, record.failed = f"error: {exc}", True
+        except Exception as exc:  # noqa: BLE001 - a failed call is still traffic
+            record.text, record.failed, raised = f"error: {exc}", True, True
         finally:
             record.end = time.time()
             self._last_end = time.monotonic()
             record.mono_end = self._last_end
+        return raised
+
+
+def pairs_from_records(records: list[CallRecord], baseline: Any,
+                       inspector: Any = None) -> list[tuple[Any, CallRecord, CallRecord]]:
+    """H5: the pairs one cycle produced, with the two records behind each.
+
+    ``inspector`` is a RealCallGuard on the shared watch: each member's side
+    effects and flagged content are what the guard would report for it.
+    A pair is void when a user call the safety policy does not class as
+    read-only fell between its members (mirror.void_between).
+    """
+    from driftsentry.faking import Pair, member_from_call
+    from driftsentry.mirror import void_between
+
+    members: dict[str, dict[str, tuple[int, CallRecord]]] = {}
+    for i, r in enumerate(records):
+        if r.pair_id and r.role:
+            members.setdefault(r.pair_id, {})[r.role] = (i, r)
+
+    def member(r: CallRecord) -> Any:
+        result = r.result or {"content": [{"type": "text", "text": r.text}],
+                              "isError": bool(r.failed)}
+        return member_from_call(r.tool, r.args, result, guard=inspector,
+                                start=r.mono_start, end=r.mono_end)
+
+    out = []
+    for pair_id, roles in members.items():
+        if "test" not in roles or "real" not in roles:
+            continue
+        (ti, test), (ri, real) = roles["test"], roles["real"]
+        lo, hi = sorted((ti, ri))
+        pair = Pair(test.kind if test.kind in ("costume", "null") else "mirror",
+                    test.tool, member(test), member(real),
+                    void=void_between(baseline, records[lo + 1:hi]), pair_id=pair_id)
+        out.append((pair, test, real))
+    return out
 
 
 def expected_probe_calls(baseline: Any, samples_per_probe: int, subsample_bank: bool) -> int:

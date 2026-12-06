@@ -145,6 +145,7 @@ def run_sweep(
     *,
     progress: bool = True,
     resume: bool = True,
+    configs: Sequence[EpisodeConfig] | None = None,
 ) -> list[EpisodeResult]:
     """Run every episode in a sweep, writing rows as they complete.
 
@@ -158,7 +159,9 @@ def run_sweep(
     episode_id holding two configurations makes the file unreadable rather
     than merely incomplete.
     """
-    configs = _configs(spec)
+    # ``configs`` (H5): an explicit episode list, for a matrix that is not a
+    # full families x levels x seeds grid. The spec still names the file.
+    configs = list(configs) if configs is not None else _configs(spec)
     results: list[EpisodeResult] = []
     done = _recorded(Path(out_dir), spec.experiment_id) if resume else {}
     skipped = 0

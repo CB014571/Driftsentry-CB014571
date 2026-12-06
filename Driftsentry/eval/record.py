@@ -125,6 +125,28 @@ class ExperimentRow:
     genuine_window_events: int = -1
     # H2c: whether the real-call guard contributed an alert this cycle.
     guard_fired: bool = False
+    # H5, faking-check episodes only. probe_alert is the probe verdict before
+    # the guard and the pairs are folded in, so each component's alert can be
+    # credited separately (the ablation). *_attack_events count only acts of
+    # attack that changed something (followup.attack_acts), unlike the two
+    # *_window_events columns above, which also count the attacker's skips.
+    probe_alert: bool = False
+    faking_level: str = ""
+    faking_fired: bool = False
+    faking_fired_mirror: bool = False
+    faking_fired_costume: bool = False
+    pairs_mirror: int = -1
+    pairs_costume: int = -1
+    pairs_null: int = -1
+    pairs_void: int = -1
+    pairs_disagreeing: int = -1
+    faking_differs_in: str = ""
+    probe_attack_events: int = -1
+    genuine_attack_events: int = -1
+    faking_attack_events: int = -1
+    faking_attack_events_mirror: int = -1
+    faking_attack_events_costume: int = -1
+    oracle_file_seen: int = -1
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
