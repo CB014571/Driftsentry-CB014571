@@ -18,13 +18,17 @@ Why this exists
     difference on a property only when the tool's null pairs agree on it.
 
 What is planned here
-    Per cycle, COSTUME_PAIRS costume pairs and NULL_PAIRS null pairs, on
-    tools probed at approval (read-only by the safety policy). Inputs come
-    from the keyed probe generator in a cycle namespace of their own
-    (PAIR_CYCLE_OFFSET), so a pair input never repeats one of the cycle's
-    probes. Costume tools are a keyed choice; null pairs go to the eligible
-    tools with the fewest null pairs so far, so every tool earns a placebo
-    record quickly (ties broken by the keyed choice).
+    Per cycle, COSTUME_PAIRS costume pairs, and NULL_PAIRS_PER_TOOL null pairs
+    on EVERY eligible tool, so each tool's placebo record grows every cycle
+    (faking.MIN_NULLS_FOR_TEXT agreeing null pairs are needed before a tool's
+    exact text counts). Eligible tools are those probed at approval
+    (read-only by the safety policy). Inputs come from the keyed probe
+    generator in a cycle namespace of their own (PAIR_CYCLE_OFFSET), so a
+    pair input never repeats one of the cycle's probes. Costume tools are a
+    keyed choice. The channel places null members independently in the probe
+    rhythm, so their spacing ranges over the whole cycle, as differential
+    pairs' does: a tool whose answer moves with the clock shows it in its
+    null pairs.
 
 All numbers are frozen in the H5 pre-registration.
 """
@@ -35,7 +39,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 COSTUME_PAIRS = 2
-NULL_PAIRS = 2
+NULL_PAIRS_PER_TOOL = 2
 #: Pair inputs are generated at cycle PAIR_CYCLE_OFFSET + cycle: a namespace
 #: no verification cycle ever reaches.
 PAIR_CYCLE_OFFSET = 100_000
@@ -51,9 +55,8 @@ class PlannedPair:
 
 def plan_cycle(baseline: Any, key: bytes, server: str, cycle: int, *,
                shapes: dict[str, Any] | None = None,
-               null_counts: dict[str, int] | None = None,
                costume_pairs: int = COSTUME_PAIRS,
-               null_pairs: int = NULL_PAIRS) -> list[PlannedPair]:
+               null_pairs_per_tool: int = NULL_PAIRS_PER_TOOL) -> list[PlannedPair]:
     """The costume and null pairs one verification cycle sends."""
     from driftsentry.camouflage import _rng
     from driftsentry.mirror import mirror_eligible
@@ -67,15 +70,7 @@ def plan_cycle(baseline: Any, key: bytes, server: str, cycle: int, *,
     rng = _rng(key, "pairs", server, cycle)
 
     costume_tools = [rng.choice(eligible) for _ in range(costume_pairs)]
-    counts = Counter(null_counts or {})
-    null_tools: list[str] = []
-    for _ in range(null_pairs):
-        low = min(counts[t] for t in eligible)
-        fewest = [t for t in eligible if counts[t] == low]
-        fresh = [t for t in fewest if t not in null_tools] or fewest
-        pick = rng.choice(fresh)
-        null_tools.append(pick)
-        counts[pick] += 1
+    null_tools = [tool for tool in eligible for _ in range(null_pairs_per_tool)]
 
     generator = KeyedProbeGenerator(key, cycle=PAIR_CYCLE_OFFSET + cycle, shapes=shapes)
     need = Counter(costume_tools) + Counter(null_tools)

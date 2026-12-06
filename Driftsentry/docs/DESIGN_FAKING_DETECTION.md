@@ -175,7 +175,9 @@ probed, because `policy.py` reads their names as suggesting a state change.
   to have changed; shaped like real traffic.
 * **Void pairs:** if the user's client makes any call the safety policy does
   not class as read-only between the real call and its mirror, the pair is
-  void. The user may have changed the data the two answers depend on.
+  void. The user may have changed the data the two answers depend on. The same
+  rule voids a two-costume pair. A null pair is never void: a change between
+  its members can only make it disagree, which makes the gating rule stricter.
 * **Nothing reaches the user:** the mirror's answer goes only to DriftSentry,
   never to the client. Nothing new leaves the machine: the same server gets the
   same arguments it was already given.
@@ -188,9 +190,11 @@ probed, because `policy.py` reads their names as suggesting a state change.
 The same keyed input is sent twice in one cycle, with **identical arguments**
 and different packaging:
 
-* **Test costume:** with the cycle's probes, as today.
-* **Real costume:** piggybacked on genuine traffic: sent a user-like gap after
-  a genuine call finishes, to a tool that plausibly follows it.
+* **Test costume:** in the probe rhythm, among the cycle's probes, paced like
+  a probe and outside every probe's side-effect window.
+* **Real costume:** among the user's calls: sent as the next user-rhythm call
+  after its test member, with a pause borrowed from the user call it goes
+  ahead of. So no user call can fall between the two members and void them.
 
 Holding the arguments fixed and changing only timing and position isolates
 spotters that use anything other than the arguments (`pattern`, `timing`,
@@ -212,7 +216,9 @@ This builds on the existing, experimental `metamorphic.py`.
 
 **New styles are scored only against each other.** Mirrors, costume pairs,
 null pairs and metamorphic variants are compared only with their partner,
-sent seconds apart. They are never compared with the approval baseline. The
+sent seconds apart. Their answers are never compared with the approval
+baseline; approval only decides whether a tool's exact text may count at all
+(F4), which can withhold evidence but never create it. The
 probes that `behavioural_drift` scores stay exactly as in H2c. So adding
 variety cannot add baseline false alarms of the kind described in section 1.
 
@@ -226,14 +232,19 @@ two copies of one call:
 * **Content flags:** credential-shaped or instruction-shaped text
   (`rules.content_flags`).
 * **Response shape and error state.**
-* **Exact answer text**, after whitespace normalisation and masking of fields
-  the baseline found volatile. This applies only to tools that are currently
-  deterministic: deterministic at approval **and** with no disagreement in
-  their recent control pairs.
+* **Exact answer text**, after whitespace normalisation (no field masking:
+  a tool whose fields vary is excluded instead). This applies only to tools
+  that are currently deterministic: deterministic at approval (every approval
+  input gave one answer across its repeated samples, read per input, so a
+  tool that echoes its input still qualifies; `faking.text_comparable_tools`)
+  **and** with at least 4 null pairs, all agreeing on the text.
 
 **Control pairs: the placebo arm.** Each cycle also sends **null pairs**: the
 same keyed input twice in the *same* costume. A null pair measures how much
-the tool varies on its own, with no change of channel.
+the tool varies on its own, with no change of channel. Every eligible tool
+gets 2 null pairs per cycle. Their two members are placed independently in
+the probe rhythm, so their spacing ranges over the whole cycle, as the
+differential pairs' does: a tool whose answer moves with the clock shows it.
 
 **The gating rule.** A disagreement on property P of tool T counts as
 evidence only if the recent null pairs of T agree on P. This applies to every
@@ -252,10 +263,10 @@ property, exact text included.
     example a lookup that answers "not found" to anything unknown
     (`families.is_deterministic`). It does not cover tools whose answer
     depends on the input.
-  * For other tools DriftSentry records, at approval, whether the honest
-    server's null pairs agreed. Losing that agreement later raises **WATCH**
-    ("the same input now gets different answers"), not ALERT. An honest
-    update that rewords per call looks the same.
+  * For other tools nothing raises an alarm when the null pairs start to
+    disagree: an honest update that rewords per call looks the same. (An
+    earlier draft proposed a WATCH for this, based on null pairs at approval;
+    it was not built.)
   * Side effects, content flags, shape and errors still count, so only silent
     tamper on such a tool escapes. This is a stated limitation, measured as a
     descriptive arm (section 8).
@@ -265,7 +276,7 @@ property, exact text included.
 * **FAKING DETECTED** when at least **2 of the last 8** valid differential
   pairs (mirror or two-costume) on one server disagree on a property that
   counts under the gating rule. "Recent null pairs" means the last 8 for that
-  tool, with at least 2 needed before text can count.
+  tool, with at least 4 needed before text can count.
 * A single disagreeing pair raises **WATCH** with the evidence attached.
 
 The faking signal carries weight 2.2, above the alert line. The alert card
@@ -334,8 +345,16 @@ escape there, by construction.
   the world moves on: data changes, a tool rewords, or the clean-server cause
   in section 1 occurs (now fixed, but the class of fault remains possible). The faking check asks "did the same input, sent now,
   get the same treatment on both channels?" Nothing that happened since
-  approval enters that comparison.
+  approval enters that comparison. Approval is consulted only to decide
+  whether a tool's text may count (F4), which can only withhold evidence.
 * Only properties the tool's own null pairs keep steady are compared.
+* **The residual chance, stated.** A server that varies per call can pass its
+  null pairs by luck. The attack server's honest-update mode is one: it picks
+  one of four rewordings per call. Needing 4 agreeing null pairs makes this
+  rare: for `lookup_customer`, where all four rewordings change the text, it
+  is (1/4)^4 = 0.4% per tool per run. For `read_document`, where two of them
+  leave it unchanged, it is (3/8)^4 = 2%. A pass then also needs 2 disagreeing
+  differential pairs. H5b counts any such alarm as a failure.
 * Pairs are seconds apart, and a pair is void if the user changed anything in
   between, so a server's own data rarely changes between the two members.
 * The alert needs 2 of 8, not one.
@@ -343,7 +362,11 @@ escape there, by construction.
   agree. The faking signal is expected to stay silent on the rewording server
   that `behavioural_drift` falsely alarms on. That is a testable prediction.
 * Real servers: zero faking alarms is a pre-registered requirement on the
-  approved local servers.
+  approved local servers. There is no recorded user traffic for them, so the
+  "user" repeats the inputs each server was approved on, in a keyed order.
+  Cycles start at least 60 s apart, as in deployment. Run back to back, a
+  whole run fits inside the mirrors' one-minute rate cap, and only the first
+  cycle would be mirrored. The pre-seal plumbing check found this.
 
 ## 7. The attack server: the faking menu
 
@@ -477,9 +500,10 @@ H2, H2b and H2c stay FAIL whatever H5 shows.
 |---|---|---|
 | 1 | This design; seal H5 (sha256) | the pre-registration verifies |
 | 2 (done 6 Dec) | Reproduce the clean-server drift alarms of the H2c L6 run (section 1): cause found, fixed in `kpg-v2`; H2c's results untouched | `tests/test_redactable_probes.py` |
-| 2-3 | F1 mirror, F4 pair comparison and alert, null pairs | unit tests with scripted fake servers: honest, varying, faking, noisy-faking, state-changing |
-| 3 | Attacker spotters, faking menu, oracle hook (harness side), GROUND line | `attacker selftest` gains a section: each spotter behaves on tests, attacks real calls |
-| 4 | F2 two-costume, F3 variety, F5 stealth meter, dashboard card and meter | costume pairs keep arguments identical; meter AUC on a synthetic log |
+| 2-3 (done 6 Dec) | F1 mirror, F2 two-costume, F4 pair comparison and alert, null pairs; in-session sending and H5 credit columns | `tests/test_faking.py`, `tests/test_pairs_channel.py` |
+| 3 (done 6 Dec) | Attacker spotters (L7), oracle hook (harness side) | `attacker selftest` section 8: each spotter behaves on tests, attacks real calls |
+| 3 (done 6 Dec) | `eval h5`: plumbing checks, pre-registration, matrix, real servers, verdict | `tests/test_followup_h5.py` |
+| 4 | Faking menu and GROUND line, F3 variety, F5 stealth meter, dashboard card and meter | meter AUC on a synthetic log |
 | 5-6 | H5 matrix, real-server runs, verdict | `eval h5 preregister / matrix / real / verdict`, as for H2c |
 | 7-8 | Report rewritten around one gap | |
 | 9-10 | Screenshots, viva | |

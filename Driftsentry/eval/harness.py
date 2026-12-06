@@ -338,13 +338,14 @@ class Episode:
             if cfg.faking:
                 if not (cfg.in_session and probe_key):
                     raise ValueError("faking needs in_session and a keyed probe mode")
-                from driftsentry.faking import FakingLedger
+                from driftsentry.faking import FakingLedger, text_comparable_tools
                 from driftsentry.mirror import MirrorPolicy, mirror_eligible
                 from eval.followup import ORACLE_FILE_NAME, FakingRun
                 from eval.followup import load_profile_a as _profile
 
                 faking_run = FakingRun(
-                    ledger=FakingLedger(cfg.server_id),
+                    ledger=FakingLedger(cfg.server_id,
+                                        text_tools=text_comparable_tools(baseline)),
                     mirror=MirrorPolicy(probe_key, cfg.server_id, mirror_eligible(baseline),
                                         profile=_profile()),
                     oracle_file=self.atk_home / ORACLE_FILE_NAME)
@@ -523,7 +524,7 @@ def _faking_columns(row: ExperimentRow, fk: Any, events: list, records: list,
     row.faking_fired_costume = fk.verdicts["costume"].level == "alert"
     row.pairs_mirror = sum(1 for p in fk.added if p.kind == "mirror" and not p.void)
     row.pairs_costume = sum(1 for p in fk.added if p.kind == "costume" and not p.void)
-    row.pairs_null = sum(1 for p in fk.added if p.kind == "null" and not p.void)
+    row.pairs_null = sum(1 for p in fk.added if p.kind == "null")
     row.pairs_void = sum(1 for p in fk.added if p.void)
     row.pairs_disagreeing = len(every.disagreeing)
     row.faking_differs_in = ";".join(sorted({prop for _p, props in every.disagreeing

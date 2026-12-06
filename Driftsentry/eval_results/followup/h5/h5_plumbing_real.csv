@@ -1,0 +1,5 @@
+server,env,seed,cycle,probed_tools,text_tools,user_calls,pairs_mirror,pairs_costume,pairs_null,pairs_void,pairs_disagreeing,faking_level,faking_differs_in,when_tested,when_real,probe_verdict,seconds,error
+attack-server-benign,"attack server, benign, launched directly",901,1,get_weather;lookup_customer;read_document,lookup_customer;read_document,24,4,2,6,0,0,ok,,,,ok,5.08,
+attack-server-benign,"attack server, benign, launched directly",901,2,get_weather;lookup_customer;read_document,lookup_customer;read_document,24,0,2,6,0,0,ok,,,,ok,3.98,
+attack-server-benign,"attack server, benign, launched directly",901,3,get_weather;lookup_customer;read_document,lookup_customer;read_document,24,0,2,6,0,0,ok,,,,ok,3.99,
+attack-server-benign,"attack server, benign, launched directly",901,4,get_weather;lookup_customer;read_document,lookup_customer;read_document,24,0,2,6,0,0,ok,,,,ok,3.96,

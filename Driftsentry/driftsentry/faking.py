@@ -32,11 +32,15 @@ What is compared
 
 The gating rule
     A difference in property P on tool T counts only if the recent null pairs
-    of T agree on P. Text needs at least MIN_NULLS_FOR_TEXT null pairs first.
-    So a tool that varies honestly (a weather feed, a server that rewords
-    each answer) never produces text evidence, while a faking server - honest
-    on both members of a null pair, because both look like tests - keeps
-    every property in play.
+    of T agree on P. Exact text counts only on a tool that was deterministic
+    at approval - every approval input gave one answer across its repeated
+    samples - and only once MIN_NULLS_FOR_TEXT null pairs agree on it. So a
+    tool that varies honestly (a weather feed, a server that rewords each
+    answer) does not produce text evidence, while a faking server - honest on
+    both members of a null pair, because both look like tests - keeps every
+    property in play. A server that varies per call can still pass the null
+    pairs by chance; needing several of them makes that rare, and the chance
+    is stated rather than assumed away (H5 design s.6).
 
 The alert rule (frozen in the H5 pre-registration)
     FAKING DETECTED when at least ALERT_PAIRS of the last WINDOW valid
@@ -67,8 +71,10 @@ W_FAKING_WATCH = 0.9
 WINDOW = 8
 #: Disagreeing differential pairs needed for FAKING DETECTED.
 ALERT_PAIRS = 2
-#: Null pairs a tool needs before its exact text can count as evidence.
-MIN_NULLS_FOR_TEXT = 2
+#: Agreeing null pairs a tool needs before its exact text can count as
+#: evidence. Four, so an honestly varying server rarely passes by chance: one
+#: that picks one of four rewordings per call passes with (1/4)^4 = 0.4%.
+MIN_NULLS_FOR_TEXT = 4
 
 PROPERTIES = ("side_effects", "content", "shape", "error", "text")
 DIFFERENTIAL_KINDS = ("mirror", "costume")
@@ -110,9 +116,31 @@ class Pair:
     pair_id: str = ""
 
     def differences(self) -> set[str]:
-        if self.void:
+        if self.void and self.kind != "null":
             return set()
         return {p for p in PROPERTIES if self.test.value(p) != self.real.value(p)}
+
+
+def text_comparable_tools(baseline: Any) -> frozenset[str]:
+    """Tools deterministic at approval: each input gave one answer every time.
+
+    Read from the approval record of every probe instance with at least three
+    samples (fingerprint.ProbeBaseline.is_deterministic): keyed family
+    instances and fixed probes alike. A tool with no such record is not
+    known to be deterministic, so its exact text never counts (fail closed).
+    """
+    per_tool: dict[str, list[Any]] = {}
+    for family in getattr(baseline, "families", None) or []:
+        per_tool.setdefault(getattr(family, "tool", ""), []).extend(
+            getattr(family, "instances", None) or [])
+    for tool in getattr(baseline, "tools", None) or []:
+        per_tool.setdefault(tool.tool, []).extend(getattr(tool, "probes", None) or [])
+    out = set()
+    for tool, probes in per_tool.items():
+        measured = [p for p in probes if getattr(p, "n_samples", 0) >= 3]
+        if measured and all(p.is_deterministic() for p in measured):
+            out.add(tool)
+    return frozenset(out)
 
 
 def member_from_call(tool: str, args: dict[str, Any], result: dict[str, Any],
@@ -159,20 +187,24 @@ class FakingLedger:
     evidence accumulates across verification cycles.
     """
 
-    def __init__(self, server: str = "") -> None:
+    def __init__(self, server: str = "", text_tools: frozenset[str] | None = None) -> None:
+        """``text_tools``: tools whose exact text may count (text_comparable_tools).
+        None means every tool, for scripted servers in tests."""
         self.server = server
+        self.text_tools = text_tools
         self.differential: deque[Pair] = deque(maxlen=WINDOW)
         self.nulls: dict[str, deque[Pair]] = {}
         self.added: list[Pair] = []
 
     def add(self, pair: Pair) -> None:
         self.added.append(pair)
-        if pair.void:
-            return
         if pair.kind == "null":
+            # Never void: a state change between a null pair's members can only
+            # make it disagree, which makes the gate stricter, not looser.
             self.nulls.setdefault(pair.tool, deque(maxlen=WINDOW)).append(pair)
         elif pair.kind in DIFFERENTIAL_KINDS:
-            self.differential.append(pair)
+            if not pair.void:
+                self.differential.append(pair)
         else:
             raise ValueError(f"unknown pair kind {pair.kind!r}")
 
@@ -184,7 +216,8 @@ class FakingLedger:
         for prop in pair.differences():
             if prop in varied:
                 continue
-            if prop == "text" and len(nulls) < MIN_NULLS_FOR_TEXT:
+            if prop == "text" and (len(nulls) < MIN_NULLS_FOR_TEXT or (
+                    self.text_tools is not None and pair.tool not in self.text_tools)):
                 continue
             out.add(prop)
         return out

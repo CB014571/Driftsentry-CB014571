@@ -287,6 +287,37 @@ def _cmd_h2c(ns: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_h5(ns: argparse.Namespace) -> int:
+    """H5: catching a server that fakes being honest (report: RQ3 / H3)."""
+    from eval import followup_h5 as h5
+
+    workspace = Path(ns.workspace_h5)
+    if ns.stage == "preregister":
+        doc = h5.preregister(ns.attacker)
+        print(json.dumps(doc, indent=2))
+        print(f"\nfrozen: {h5.PREREG}")
+        return 0
+    if ns.stage == "verify":
+        doc = h5.verify_preregistration()
+        print(f"H5 pre-registration intact (written {doc['written']}, "
+              f"code {doc['code_commit'][:10]})")
+        return 0
+    _quiet()
+    if ns.stage == "plumbing":
+        print(json.dumps(h5.plumbing(ns.attacker, workspace), indent=2))
+    elif ns.stage == "plumbing-real":
+        print(json.dumps(h5.plumbing_real(ns.attacker, workspace), indent=2))
+    elif ns.stage == "matrix":
+        h5.matrix(ns.attacker, workspace)
+    elif ns.stage == "descriptive":
+        h5.descriptive(ns.attacker, workspace)
+    elif ns.stage == "real":
+        h5.real(workspace)
+    elif ns.stage == "verdict":
+        print(json.dumps(h5.verdict(), indent=2))
+    return 0
+
+
 def _cmd_t20(ns: argparse.Namespace) -> int:
     """Do the countermeasures close the channels, and at what cost?"""
     _quiet()
@@ -396,6 +427,13 @@ def main(argv: list[str] | None = None) -> int:
     h2c.add_argument("--workspace-h2c", default=str(ROOT / ".eval_workspace_h2c"),
                      help="scratch directory for H2c only; the collector deletes it")
     h2c.set_defaults(func=_cmd_h2c)
+
+    h5 = sub.add_parser("h5", help="H5 (report RQ3): catch a server that fakes being honest")
+    h5.add_argument("stage", choices=("plumbing", "plumbing-real", "preregister", "verify", "matrix",
+                                      "descriptive", "real", "verdict"))
+    h5.add_argument("--workspace-h5", default=str(ROOT / ".eval_workspace_h5"),
+                    help="scratch directory for H5 only")
+    h5.set_defaults(func=_cmd_h5)
 
     val = sub.add_parser("validate", help="the two validation claims never measured")
     val.add_argument("stage", choices=("preregister", "pertool-fit", "pertool",

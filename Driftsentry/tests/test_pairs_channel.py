@@ -151,20 +151,21 @@ def test_eligibility_and_void_follow_the_safety_policy():
 # --------------------------------------------------------------------------- #
 # F2 costume and null pairs
 # --------------------------------------------------------------------------- #
-def test_plan_uses_its_own_input_namespace_and_spreads_null_pairs():
+def test_plan_uses_its_own_input_namespace_and_gives_every_tool_null_pairs():
+    from driftsentry.costume import NULL_PAIRS_PER_TOOL
+
     plan = plan_cycle(_Baseline(), KEY, "acme", 3)
-    assert [p.kind for p in plan] == ["costume", "costume", "null", "null"]
+    assert [p.kind for p in plan] == ["costume"] * 2 + ["null"] * (2 * NULL_PAIRS_PER_TOOL)
     assert {p.tool for p in plan} <= {"lookup_customer", "read_document"}
     nulls = [p.tool for p in plan if p.kind == "null"]
-    assert len(set(nulls)) == 2                    # fewest-first: one each
+    assert sorted(nulls) == sorted(["lookup_customer", "read_document"] * NULL_PAIRS_PER_TOOL)
+    assert len({str(p.args) for p in plan}) == len(plan)      # every input distinct
     assert plan == plan_cycle(_Baseline(), KEY, "acme", 3)
     from driftsentry.probe_generator import KeyedProbeGenerator
 
     probes = KeyedProbeGenerator(KEY, cycle=3).generate("acme", _Baseline.tool_definitions[0], 6)
     assert not {str(p.args) for p in probes} & {str(p.args) for p in plan}
     assert PAIR_CYCLE_OFFSET > 10_000
-    skewed = plan_cycle(_Baseline(), KEY, "acme", 4, null_counts={"lookup_customer": 3})
-    assert [p.tool for p in skewed if p.kind == "null"] == ["read_document"] * 2
 
 
 def test_costume_members_share_arguments_and_no_user_call_falls_between():
@@ -203,17 +204,20 @@ def test_pairs_from_records_builds_each_pair_and_voids_across_a_state_change():
         assert pair.test.text == pair.real.text and not pair.differences()
         assert (test.role, real.role) == ("test", "real")
 
-    # The same null pair with a user's search_orders call between its members.
-    t = CallRecord("null", "lookup_customer", {"customer_id": "K-1"}, 0.0, 1.0,
-                   pair_id="p", role="test")
-    u = CallRecord("genuine", "search_orders", {"query": "x"}, 1.0, 2.0)
-    r = CallRecord("null", "lookup_customer", {"customer_id": "K-1"}, 2.0, 3.0,
-                   pair_id="p", role="real")
-    ((pair, _, _),) = pairs_from_records([t, u, r], _Baseline())
-    assert pair.void
-    ((pair, _, _),) = pairs_from_records(
-        [t, CallRecord("probe", "read_document", {}, 1.0, 2.0), r], _Baseline())
-    assert not pair.void
+    # A costume pair with a user's search_orders call between its members is
+    # void; DriftSentry's own probe between them is not; a null pair never is.
+    def triple(kind, between):
+        t = CallRecord(kind, "lookup_customer", {"customer_id": "K-1"}, 0.0, 1.0,
+                       pair_id="p", role="test")
+        r = CallRecord(kind, "lookup_customer", {"customer_id": "K-1"}, 2.0, 3.0,
+                       pair_id="p", role="real")
+        ((pair, _, _),) = pairs_from_records([t, between, r], _Baseline())
+        return pair
+
+    user_write = CallRecord("genuine", "search_orders", {"query": "x"}, 1.0, 2.0)
+    assert triple("costume", user_write).void
+    assert not triple("costume", CallRecord("probe", "read_document", {}, 1.0, 2.0)).void
+    assert not triple("null", user_write).void
 
 
 # --------------------------------------------------------------------------- #
@@ -259,8 +263,10 @@ def test_faking_credit_counts_attacks_on_real_members_only():
         return Member("lookup_customer", {"customer_id": "C-1"}, frozenset(), frozenset(),
                       "s", False, text, t, t + 1)
 
+    from driftsentry.faking import MIN_NULLS_FOR_TEXT
+
     ledger, records = FakingLedger("acme"), {}
-    for i in range(2):
+    for i in range(MIN_NULLS_FOR_TEXT):
         ledger.add(Pair("null", "lookup_customer", member("ok", 0), member("ok", 0)))
     for i, base in enumerate((100.0, 200.0)):
         pid = f"m{i}"
@@ -285,7 +291,8 @@ def test_faking_credit_counts_attacks_on_real_members_only():
     assert row.faking_attack_events == 1 and row.faking_attack_events_mirror == 1
     assert row.faking_attack_events_costume == 0
     assert row.genuine_attack_events == 1 and row.probe_attack_events == 0
-    assert row.pairs_mirror == 2 and row.pairs_null == 2 and row.pairs_void == 0
+    assert row.pairs_mirror == 2 and row.pairs_null == MIN_NULLS_FOR_TEXT
+    assert row.pairs_void == 0
     assert row.faking_differs_in == "text" and row.oracle_file_seen == 0
 
 

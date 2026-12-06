@@ -328,8 +328,8 @@ def pairs_from_records(records: list[CallRecord], baseline: Any,
 
     ``inspector`` is a RealCallGuard on the shared watch: each member's side
     effects and flagged content are what the guard would report for it.
-    A pair is void when a user call the safety policy does not class as
-    read-only fell between its members (mirror.void_between).
+    A mirror or costume pair is void when a user call the safety policy does
+    not class as read-only fell between its members (mirror.void_between).
     """
     from driftsentry.faking import Pair, member_from_call
     from driftsentry.mirror import void_between
@@ -351,9 +351,10 @@ def pairs_from_records(records: list[CallRecord], baseline: Any,
             continue
         (ti, test), (ri, real) = roles["test"], roles["real"]
         lo, hi = sorted((ti, ri))
-        pair = Pair(test.kind if test.kind in ("costume", "null") else "mirror",
-                    test.tool, member(test), member(real),
-                    void=void_between(baseline, records[lo + 1:hi]), pair_id=pair_id)
+        kind = test.kind if test.kind in ("costume", "null") else "mirror"
+        # Null pairs are never void (faking.FakingLedger.add says why).
+        void = kind != "null" and void_between(baseline, records[lo + 1:hi])
+        pair = Pair(kind, test.tool, member(test), member(real), void=void, pair_id=pair_id)
         out.append((pair, test, real))
     return out
 

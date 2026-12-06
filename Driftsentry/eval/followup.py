@@ -259,7 +259,6 @@ class FakingRun:
     ledger: Any
     mirror: Any
     oracle_file: Path | None = None
-    null_counts: dict[str, int] = field(default_factory=dict)
     records: dict[str, tuple[Any, Any]] = field(default_factory=dict)  # pair_id -> (test, real)
     probe_alert: bool = False
     added: list[Any] = field(default_factory=list)
@@ -362,8 +361,7 @@ async def insession_cycle(
             if faking is not None:
                 from driftsentry.costume import plan_cycle
 
-                planned = plan_cycle(baseline, key, server_id, cycle, shapes=shapes,
-                                     null_counts=faking.null_counts)
+                planned = plan_cycle(baseline, key, server_id, cycle, shapes=shapes)
                 if faking.oracle_file is not None:
                     # A new server process per cycle: its count of consumed
                     # listings starts at zero, so the list must too.
@@ -418,8 +416,6 @@ def _fold_pairs(faking: FakingRun, report: Any, records: list[Any], baseline: An
         faking.ledger.add(pair)
         faking.added.append(pair)
         faking.records[pair.pair_id] = (test, real)
-        if pair.kind == "null" and not pair.void:
-            faking.null_counts[pair.tool] = faking.null_counts.get(pair.tool, 0) + 1
     faking.verdicts = {"all": faking.ledger.evaluate(),
                        "mirror": faking.ledger.evaluate(("mirror",)),
                        "costume": faking.ledger.evaluate(("costume",))}

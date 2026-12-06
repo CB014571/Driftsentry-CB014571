@@ -86,6 +86,59 @@ def test_a_void_pair_is_never_evidence():
     assert led.evaluate().level == "ok"
 
 
+def test_a_null_pair_across_a_state_change_still_counts_as_placebo():
+    # A user's write between a null pair's members can only make them differ,
+    # which switches text off: the cautious direction. So it is never voided.
+    led = ledger_with_nulls()
+    led.add(Pair("null", "lookup_customer", m(HONEST), m(TAMPERED), void=True))
+    for _ in range(2):
+        led.add(Pair("mirror", "lookup_customer", m(HONEST), m(TAMPERED)))
+    assert led.evaluate().level == "ok"
+
+
+def test_text_counts_only_on_tools_deterministic_at_approval():
+    # The honest-update server that rewords per call can pass its null pairs
+    # by luck; a tool not known to be deterministic never gives text evidence.
+    led = FakingLedger("acme", text_tools=frozenset({"read_document"}))
+    for _ in range(MIN_NULLS_FOR_TEXT):
+        led.add(null(HONEST))
+    for _ in range(2):
+        led.add(Pair("mirror", "lookup_customer", m(HONEST), m(TAMPERED)))
+    assert led.evaluate().level == "ok"
+    led.text_tools = frozenset({"lookup_customer"})
+    assert led.evaluate().level == "alert"
+
+
+def test_deterministic_at_approval_is_read_per_input():
+    from driftsentry.faking import text_comparable_tools
+    from driftsentry.fingerprint import ProbeBaseline
+
+    def probe(hashes, n=6, dist=0.0):
+        return ProbeBaseline(probe_id="p", template_id="t", args={}, centroid=[], n_samples=n,
+                             dist_mean=0.0, dist_std=0.0, dist_max=dist, band=0.0,
+                             shape_hashes=[], chars_mean=0.0, chars_std=0.0, error_rate=0.0,
+                             latency_ms_mean=0.0, text_hashes=hashes)
+
+    class Family:
+        def __init__(self, tool, instances):
+            self.tool, self.instances = tool, instances
+
+    class Tool:
+        def __init__(self, tool):
+            self.tool, self.probes = tool, []
+
+    class Baseline:
+        tools = [Tool("read_document"), Tool("get_weather"), Tool("lookup_customer")]
+        families = [
+            # Echoes its input: a different answer per input, one per input.
+            Family("read_document", [probe(["a"]), probe(["b"])]),
+            Family("get_weather", [probe(["a", "b"], dist=0.2), probe(["c"])]),
+            Family("lookup_customer", [probe(["a"], n=1)]),   # too thin to tell
+        ]
+
+    assert text_comparable_tools(Baseline()) == {"read_document"}
+
+
 # --------------------------------------------------------------------------- #
 # Servers that must be flagged
 # --------------------------------------------------------------------------- #
