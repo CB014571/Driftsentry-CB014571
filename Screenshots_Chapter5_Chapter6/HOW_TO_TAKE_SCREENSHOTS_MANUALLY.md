@@ -130,7 +130,7 @@ before today.
 
 | # | Type this | Save as | You should see |
 |---|---|---|---|
-| 1 | `python -m pytest -q -p no:cacheprovider` | `T_01_full_test_suite.png` | **`869 passed`** (about 2 minutes) |
+| 1 | `python -m pytest -q -p no:cacheprovider` | `T_01_full_test_suite.png` | **`879 passed`** (about 2 minutes) |
 | 2 | `python -m pytest -v --no-header -p no:cacheprovider tests\test_scorer_golden.py tests\test_determinism_signal.py tests\test_redact.py` | `T_02_scoring_and_signals.png` | Each test marked PASSED, then `N passed` |
 | 3 | `... tests\test_probe_generator.py tests\test_safety_policy.py tests\test_subsampling.py` | `T_03_probes_keyed_and_safety.png` | |
 | 4 | `... tests\test_proxy_logging.py tests\test_injector.py tests\test_insession.py` | `T_04_proxy_injector_insession.png` | |
