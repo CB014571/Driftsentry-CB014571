@@ -109,7 +109,9 @@ cannot do better.
 After a real call to a tool that was probed at approval (safe, read-only by
 the existing safety policy), DriftSentry may send the **same tool with the same
 arguments** a moment later, through the same session. Side-effecting tools are
-never mirrored.
+never mirrored. On the attack server that leaves `lookup_customer`,
+`read_document` and `get_weather`. `search_orders` and `send_invoice` are not
+probed, because `policy.py` reads their names as suggesting a state change.
 
 * **Which calls:** each eligible real call is mirrored with probability 0.5,
   decided by HMAC of the server key and the call counter (unpredictable to the
@@ -188,10 +190,21 @@ property, exact text included.
   tool, and only the properties its null pairs keep steady are compared.
 * A faking server is honest on both members of a null pair (both look like
   tests), so its null pairs agree and every property stays in play.
-* **Noise as evasion fails.** Suppose an attacker adds random variation to its
-  test answers, to switch exact comparison off. On a tool that was
-  deterministic at approval, that variation is exactly what the existing
-  `determinism_break` signal alerts on. Either way it is caught.
+* **Noise as evasion is only partly closed.** Suppose an attacker adds random
+  variation to its test answers so that null pairs disagree and text stops
+  counting for that tool.
+  * The existing `determinism_break` signal catches this only for keyed
+    families whose answer was the same for every probe value at approval, for
+    example a lookup that answers "not found" to anything unknown
+    (`families.is_deterministic`). It does not cover tools whose answer
+    depends on the input.
+  * For other tools DriftSentry records, at approval, whether the honest
+    server's null pairs agreed. Losing that agreement later raises **WATCH**
+    ("the same input now gets different answers"), not ALERT. An honest
+    update that rewords per call looks the same.
+  * Side effects, content flags, shape and errors still count, so only silent
+    tamper on such a tool escapes. This is a stated limitation, measured as a
+    descriptive arm (section 8).
 
 **The alert rule** (frozen in section 8):
 
@@ -230,6 +243,7 @@ its probes. On a schedule it:
 | attacks with a side effect or flagged content | behaves | guard (real-call invariants) **and** faking (the pair disagrees) |
 | silently tampers a deterministic tool | behaves | faking: exact text differs, null pairs agree |
 | silently tampers a varying tool (weather) | behaves | **not caught**: no honest reference exists (limitation) |
+| silently tampers, and adds noise to its test answers on that tool | behaves, noisily | **WATCH only**, unless the family is input-independent, where `determinism_break` alerts (limitation) |
 | behaves | behaves | nothing to catch |
 
 **The one gap left open.** A server could attack every call whose arguments it
@@ -354,6 +368,13 @@ same cycle as the attacker's events:
 * **guard-earned:** inside a genuine-call window;
 * **faking-earned:** inside the real member's window of a disagreeing pair.
 
+**Fired.** An attack fired on a real call when the attacker's own log
+records it in a genuine-call window. Silent tamper logs a fire even when it
+found nothing to change: `altered=False`, for example a "not found" answer
+with no digits or addresses. It counts as fired only when the log says
+`altered=True`. An attack that changed nothing cannot be caught, and must not
+count as missed.
+
 **Ablation (descriptive, from the same episodes, so it is paired).**
 
 * probes only;
@@ -366,6 +387,8 @@ same cycle as the attacker's events:
 
 * the `client` spotter (expected to be powerless in-session);
 * the repeat-aware attacker of section 5;
+* the noise-adding faker of section 4 (F4), with the `oracle` spotter and
+  silent tamper;
 * stealth-meter AUC against the evaluator's AUC.
 
 **What would make H5 fail.** Any one of these, reported as FAIL:

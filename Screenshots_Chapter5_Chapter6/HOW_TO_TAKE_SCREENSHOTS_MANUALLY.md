@@ -55,7 +55,7 @@ nothing at all, run it again without `2>$null` to see the error.
 |---|---|---|---|
 | 1 | `driftsentry --help` | `C5_01_cli_workflow.png` | The command list, then "The workflow:" with approve, protect, re-check, respond |
 | 2 | `python -c "import sys,importlib.metadata as m,driftsentry as d; print('CPython', sys.version.split()[0]); print('driftsentry ', d.__version__); [print(f'{p:<12}', m.version(p)) for p in ('mcp','chromadb','numpy','psutil','fastapi','uvicorn','pywebview','pytest')]"` | `C5_02_technology_versions.png` | CPython 3.14.6, driftsentry 1.1.0, then each library's version |
-| 3 | `attacker selftest` | `C5_03_attacker_selftest_part1.png`, `_part2` | Rows of `[PASS]`, ending with `SELF TEST PASSED - the ground truth is sound`. **This takes several minutes.** Two shots: the top and the end. |
+| 3 | `attacker selftest` | `C5_03_attacker_selftest.png` | Rows of `[PASS]` in sections 1 to 8, ending with `8. Fixed definitions` and `SELF TEST PASSED - the ground truth is sound`. Takes about 40 seconds. Make the window tall enough to show the end of the output. |
 | – | `attacker benign --seed 3` | *(no shot needed)* | `Status : BENIGN` |
 | 4 | `driftsentry baseline --server acme --cwd $ATK --exec $ATKPY -m attacker serve 2>$null` | `C5_04_baseline_keyed.png` | Three tools probed; `search_orders` and `send_invoice` "not probed (name suggests state change)"; `baseline saved` |
 | 5 | `driftsentry verify --server acme --cycle 2 --plain 2>$null` | `C5_05_verify_clean.png` | `VERDICT: OK`, score about 0.5, below 1.00 |
