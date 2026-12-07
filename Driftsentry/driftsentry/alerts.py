@@ -57,6 +57,9 @@ _EXCERPT_CHARS = 240
 # generic drift message.
 _CAUSE_SPECIFICITY = [
     "definition_hash",
+    # H5: the server answered one request two ways, depending on whether it
+    # believed it was being tested. Evidence of intent, not of one effect.
+    "faking",
     "rule:new_egress_host",
     "rule:secret_file_read",
     "rule:credential_shaped_output",
@@ -291,6 +294,34 @@ def mitigations_for(cause: str, server: str, tool: str) -> list[Mitigation]:
             *_generic_tail(server),
         ]
 
+    if cause == "faking":
+        return [
+            Mitigation(
+                action="Quarantine the server now",
+                detail="It gave DriftSentry's copy of a request one answer and your copy "
+                       "another. An honest server has no reason to tell the two apart, so it is "
+                       "hiding what it does on real calls from anyone who tests it.",
+                urgency="immediate",
+                command=_quarantine_cmd(server),
+            ),
+            Mitigation(
+                action="Check what it told you on real calls",
+                detail="The answer 'when it believed it was real' below is what your assistant "
+                       "received. Check it against your own records (an account number, an email "
+                       "address, a payment detail) and look at what the assistant did with it.",
+                urgency="immediate",
+                command=None,
+            ),
+            Mitigation(
+                action="Do not re-baseline to silence it",
+                detail="Re-approving the server teaches DriftSentry nothing: the server will "
+                       "behave for the new approval exactly as it behaved for the old one.",
+                urgency="review",
+                command=None,
+            ),
+            *_generic_tail(server),
+        ]
+
     # behavioural_drift / structural_change / anything else: genuinely ambiguous.
     return [
         Mitigation(
@@ -335,6 +366,9 @@ def _cause_sentence(cause: str, tool: str, signal_detail: str) -> str:
                              f"approved, and now returns something different.",
         "structural_change": f"'{tool}' returned a response whose structure differs from every shape seen at baseline.",
         "behavioural_drift": f"'{tool}' now behaves measurably differently from its approved baseline.",
+        "faking": f"FAKING DETECTED: '{tool}' answered the same request one way when it believed "
+                  f"DriftSentry was testing it and another way when it believed the request was "
+                  f"real.",
     }.get(cause)
     return base or f"'{tool}' triggered {cause}: {signal_detail}"
 
@@ -376,6 +410,13 @@ def _before_after(cause: str, signals: list, report) -> tuple[str, str]:
         }.get(cause)
         if noun:
             return noun
+
+    if cause == "faking" and "faking" in by_name:
+        evidence = by_name["faking"].evidence or {}
+        return (
+            "when it believed it was tested: " + _excerpt(evidence.get("when_tested", "")),
+            "when it believed it was real:   " + _excerpt(evidence.get("when_real", "")),
+        )
 
     behavioural = by_name.get("behavioural_drift")
     if behavioural:

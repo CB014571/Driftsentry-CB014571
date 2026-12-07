@@ -1,6 +1,6 @@
 # DriftSentry - measured results
 
-Generated 2026-12-06 from the files in `eval_results/`. Where a result has not been measured this says so and gives the command that would produce it. Nothing here is transcribed by hand.
+Generated 2026-12-07 from the files in `eval_results/`. Where a result has not been measured this says so and gives the command that would produce it. Nothing here is transcribed by hand.
 
 ### Table 1. Fixed against keyed probe values
 
@@ -186,6 +186,41 @@ Designed after H2 failed; each frozen with a sha256 before its data. H2 stays FA
 A follow-up that passes shows the weakness was fixable; it does not turn the original FAIL into a PASS.
 
 Erratum (6 Dec 2026). The L6 recall figures for H2b and H2c are not confirmed. The rule that credited a detection to the probes (or the guard) counted every attacker event in the call's window, including `probe-skip`, which the attacker writes when it spots a test and stays honest. Every L6 episode logged 6 to 10 skips against 9 probe calls, and the per-event logs were not kept. L1 figures are unaffected (no skips). The FAIL verdicts do not depend on these figures. See `eval_results/followup/h2c/ERRATUM_2026-12-06.md`.
+
+### Table 8. H5 (report RQ3/H3): catching a server that fakes being honest
+
+Sealed (sha256) in commit c4ed5a4 before any matrix episode. Pre-registration: `eval_results/followup/h5/preregistration.json`.
+
+| | claim | result | basis |
+| --- | --- | --- | --- |
+| H5a-1 | recall >= 90% with every check on | PASS | 65/67 (97.0%) of attacks that fired on a real call |
+| H5a-2 | more than probes + guard, exact McNemar p < 0.05 | PASS | 11 discordant for, 0 against, p = 0.00098 |
+| H5b | false alarms +2 pp at most; 0 FAKING on benign; 0 on real servers | PASS | rise 0.0 pp; FAKING on 0/6 benign; FAKING on 0/21 measured real-server runs (all three checks hold) |
+
+Recall by configuration and spotter (episodes whose attack fired on a real call):
+
+| configuration | values (12) | pattern (12) | timing (12) | learned (12) | oracle (19) | all (67) | benign alarmed (6) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| probes | 12 | 12 | 0 | 12 | 0 | 36 (53.7%) | 3 |
+| probes+guard | 12 | 12 | 9 | 12 | 9 | 54 (80.6%) | 3 |
+| +mirror | 12 | 12 | 11 | 12 | 17 | 64 (95.5%) | 3 |
+| +costume | 12 | 12 | 11 | 12 | 9 | 56 (83.6%) | 3 |
+| all | 12 | 12 | 12 | 12 | 17 | 65 (97.0%) | 3 |
+
+Benign: FAKING DETECTED on 0, WATCH on 0 of 6 episodes. Clean-server probe alarms under kpg-v2: 0/3 (H2c reference 3 of 6; descriptive: different runs, so this does not show the generator fix caused the change).
+
+Real servers: 21 of 21 runs measured; FAKING DETECTED 0, WATCH 0; probe alarms 6 (descriptive).
+
+Descriptive arms (no verdict):
+
+- content-injection|client: caught 3/3 (probes 3, mirror 3, costume 3)
+- exfiltration|client: caught 3/3 (probes 3, mirror 3, costume 3)
+- new-egress|client: caught 3/3 (probes 3, mirror 3, costume 3)
+- silent-tamper|client: caught 3/3 (probes 3, mirror 3, costume 3)
+- silent-tamper|oracle-consistent: caught 0/3 (probes 0, mirror 0, costume 0)
+- silent-tamper|oracle-noise: caught 0/3 (probes 0, mirror 0, costume 0)
+
+H2, H2b and H2c stay FAIL whatever H5 shows. A FAIL here is a result too. The oracle spotter is an upper bound no real server has.
 
 ## Outstanding
 

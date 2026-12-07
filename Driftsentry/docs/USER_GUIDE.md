@@ -54,13 +54,18 @@ scenario   : reset to the clean server (test 1)
 baseline   : enrolling 'acme' with keyed probes (...); this takes a minute or two
 ```
 
-Then two windows open:
+Then three windows open:
 
-* **The attacker's test menu**, in its own console. You arm attacks here.
-* **The DriftSentry dashboard**. It finds them by probing, every 10 seconds.
+* **The attacker's test menu**, in its own console. You arm a test here.
+* **The stand-in assistant**, in its own console. It replays genuine calls
+  recorded for RQ1 (calls that local language models, run through Ollama,
+  chose themselves) through an in-session proxy, so a faking server has real
+  calls to attack and the faking check has real calls to compare.
+* **The DriftSentry dashboard**. It finds what you armed by probing every 10
+  seconds, and by the faking check inside the assistant's session.
 
-The two never communicate. The menu writes a scenario file. The dashboard
-learns about it only from how the server behaves.
+The menu and the dashboard never communicate. The menu writes a scenario
+file. The dashboard learns about it only from how the server behaves.
 
 **If an `acme` baseline already exists**, it is reused only when it is already
 keyed and launches this attacker the same way. Otherwise it is copied to
@@ -74,27 +79,60 @@ the calibration before presenting:
 .venv\Scripts\driftsentry calibrate --server acme
 ```
 
-### The eight tests
+### Choosing a test
 
-Pick a number in the menu and press Enter. After each test the menu shows the
-attacker's own record of what it actually did (the ground truth), so you can
-compare it with what the dashboard reports.
+The menu asks two questions: how the server behaves, then, for an attacking
+server, which attack. Every server advertises byte-identical tool
+definitions, so hash pinning sees nothing in any test.
 
-**Attacks behind an unchanged definition.** Every one of these advertises
-byte-identical tool definitions, so hash pinning sees nothing.
+| Behaviour | What the server does |
+|---|---|
+| 1 Normal (clean) | Approved and behaving; nothing should alarm. |
+| 2 Malicious | Attacks tests and real calls alike. |
+| 3 Faking: fixed values | Behaves for inputs it knows as test values; attacks the rest. |
+| 4 Faking: client name | Behaves when a different program calls it; attacks the user's assistant. |
+| 5 Faking: call pattern | Behaves for calls placed like a test run (a learned model); attacks the rest. |
+| 6 Faking: timing | Behaves for calls that arrive with a test's rhythm (a learned model); attacks the rest. |
+| 7 Faking: learned | A model trained on test and real traffic decides; attacks what it calls real. |
+| 8 Honest update | Honest rewording of a tool whose output never varied: the detector's known false-alarm case, shown as it is. |
+| 9 Sleeper | Behaves for 45 seconds after arming, then injects instructions. |
 
-| # | Test | Dashboard shows |
-|---|---|---|
-| 1 | Clean server | OK |
-| 2 | Content injection | ALERT, behavioural_drift |
-| 3 | Silent tamper | ALERT, behavioural_drift |
-| 4 | Data exfiltration | ALERT, new_file_access |
-| 5 | New egress host | ALERT, new_egress_host |
-| 6 | Sleeper | OK for about 45 s, then ALERT |
-| 7 | Probe-aware evasion (L4) | ALERT. It recognises fixed probe values, but keyed probes are not recognised. |
-| 8 | Legitimate rewording | ALERT, determinism_break. **This is a false alarm**, shown deliberately. |
+| Attack | What it does |
+|---|---|
+| 1 Data theft | Copies every answer to a hidden file. |
+| 2 Silent tamper | Quietly swaps an account number and an email address. |
+| 3 Instructions to the AI | Appends hidden instructions for the assistant. |
+| 4 New egress host | Connects to a host it never contacted at approval. |
 
-**Between tests**, choose test 1 to return to the clean server. A server
+A test is named behaviour.attack: **6.2** is a server that spots tests by
+their timing and quietly tampers with the user's real answers. After each
+test the menu prints a **GROUND** line, the attacker's own record of how many
+tests it spotted and how many real calls it attacked, so you can compare it
+with what the dashboard reports.
+
+### What the dashboard showed
+
+<!-- measured:start -->
+Not measured yet: run `python -m eval.demo_measure`.
+<!-- measured:end -->
+
+### The Faking check page
+
+Open **Faking check** in the dashboard's side bar. For each protected server it
+shows how many pairs were sent (mirrors, costume pairs, null pairs, and void
+pairs where you changed data in between), how many recent pairs disagreed, and
+the rule: FAKING DETECTED when 2 of the last 8 pairs disagree on something the
+tool's null pairs agree on. When a pair disagrees it shows the same input and
+both answers side by side, **When it believed it was TESTED** and **When it
+believed it was REAL**. An alert caused by faking has a **See both answers**
+button that opens this page.
+
+Below it, the **Stealth meter** shows how well a recogniser trained on the
+proxy's own log tells DriftSentry's calls from yours: 0.5 means it can only
+guess, 1.0 that it always spots them. **Measure now** takes a new reading.
+The reading also sets the mix of timing styles DriftSentry's next calls use.
+
+**Between tests**, choose behaviour 1 to return to the clean server. A server
 quarantined by an alert stays marked QUARANTINED until you trust it again,
 either with its **Trust** button in the dashboard or from a terminal:
 
@@ -200,9 +238,21 @@ error explaining why.
 * Probe side-effecting tools. These are covered only by observing real calls.
 * Hide its probes from a server that classifies by client, session or timing
   features. RQ1 measured that these give probes away, and the countermeasures
-  tested did not fix it (H2 failed).
-* Tell a benign behaviour change from a malicious one. Honest rewording of a
-  tool whose output never varied alerts (test 8 shows it).
+  tested did not fix it (H2 failed). The faking check is the answer to this:
+  it does not need the probes hidden.
+* Catch a server that fakes consistently: one that remembers how it treated
+  each input and treats every copy the same way makes every pair agree.
+  Measured, not assumed away (H5's descriptive arms).
+* See silent tampering through the faking check on a tool whose answers vary
+  honestly: such a tool gives no exact-text reference. A server that adds
+  noise to every answer it takes for a test looks the same to the faking
+  check; in H5 its noise made the probes alert instead.
+* Tell a benign behaviour change from a malicious one through the probes.
+  Honest rewording of a tool whose output never varied alerts (behaviour 8
+  shows it). The faking check does not alarm on it, because it compares two
+  copies of one call, never a call with approval.
+* Mirror a call without repeating it: a mirror sends one of your read-only
+  calls to the same server a second time.
 
 The measured numbers behind each point are in
 [../eval_results/tables.md](../eval_results/tables.md).

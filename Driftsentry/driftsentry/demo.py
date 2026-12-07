@@ -2,7 +2,8 @@
 
 Opens two windows that never talk to each other:
 
-    the attacker's test menu   where you arm an attack (pick 1-12)
+    the attacker's test menu   where you arm a test: how the server behaves,
+                               then which attack (27 tests)
     the DriftSentry dashboard  which has to find it by probing
 
 DriftSentry still never IMPORTS the attacker. It starts the attacker's own
@@ -20,9 +21,14 @@ What it sets up, in order:
      is backed up and replaced, because a probe-aware server can recognise
      fixed probes and the dashboard would be blind to it.
 
-  3. The menu opens in its own console window.
+  3. The trained spotters for the menu's faking tests are installed in the
+     attacker's home (see install_spotters).
 
-  4. The dashboard opens.
+  4. The menu opens in its own console window, and so does the stand-in
+     assistant (assistant.py), which makes real calls through an
+     in-session proxy so the faking check has real calls to compare.
+
+  5. The dashboard opens.
 
 One attacker home, given explicitly to every process
     The server the dashboard launches, the menu and the setup steps all get
@@ -162,6 +168,47 @@ def calibration_note(backend: str) -> str | None:
     return None
 
 
+#: The H2c recognisers (the models the learned spotters use) and the frozen
+#: H5 thresholds the menu's faking tests apply, read from this project's
+#: results. Data only: nothing here imports the attacker.
+RESULTS = Path(__file__).resolve().parents[1] / "eval_results" / "followup"
+SPOTTER_MODELS = {"pattern": "recogniser_session.json", "timing": "recogniser_timing.json",
+                  "learned": "recogniser_all.json"}
+
+
+def install_spotters(project: Path) -> list[str]:
+    """Copy each learned spotter's model, with its frozen threshold, into the
+    shared home, where the menu's faking tests pick them up. Returns the
+    spotters installed."""
+    import json
+
+    try:
+        prereg = json.loads((RESULTS / "h5" / "preregistration.json").read_text(encoding="utf-8"))
+        thresholds = {k: float(v["threshold"]) for k, v in prereg["spotter_thresholds"].items()}
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    home = demo_home(project)
+    home.mkdir(parents=True, exist_ok=True)
+    table = {}
+    for spotter, model in SPOTTER_MODELS.items():
+        source = RESULTS / "h2c" / "collection" / model
+        if spotter in thresholds and source.is_file():
+            shutil.copy2(source, home / model)
+            table[spotter] = {"model": model, "threshold": thresholds[spotter]}
+    (home / "demo_spotters.json").write_text(json.dumps(table, indent=2), encoding="utf-8")
+    return sorted(table)
+
+
+def open_assistant(name: str, project: Path, verify_interval: float) -> bool:
+    """The stand-in assistant in its own console window."""
+    if sys.platform == "win32":
+        subprocess.Popen([sys.executable, "-m", "driftsentry", "assistant", "--name", name,
+                          "--attacker", str(project), "--verify-interval", str(verify_interval)],
+                         creationflags=subprocess.CREATE_NEW_CONSOLE)
+        return True
+    return False
+
+
 def open_menu(python: Path, project: Path) -> bool:
     """The attacker's test menu in its own console window."""
     if sys.platform == "win32":
@@ -181,6 +228,9 @@ def prepare(name: str, attacker: str | Path | None, *, rebaseline: bool,
     say(f"home       : {demo_home(project)}  (shared by the server and the menu)")
     arm_clean(python, project)
     say("scenario   : reset to the clean server (test 1)")
+    installed = install_spotters(project)
+    say("spotters   : " + (", ".join(installed) + " installed for the faking tests"
+                           if installed else "none installed (no H5 pre-registration found)"))
 
     status, existing = baseline_status(name, python, project)
     if status == "ok" and not rebaseline:

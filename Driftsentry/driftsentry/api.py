@@ -213,6 +213,15 @@ def create_app(daemon: Daemon) -> FastAPI:
         daemon.set_policy(server, current, enforce=on)
         return JSONResponse({"ok": True})
 
+    @app.post("/api/stealth/{server}")
+    def stealth(server: str) -> JSONResponse:
+        """F5: re-measure how recognisable DriftSentry's calls to this server are."""
+        from driftsentry.stealth import measure_server
+
+        if not server.replace("-", "").replace("_", "").replace(".", "").isalnum():
+            return JSONResponse({"ok": False, "error": "bad server name"}, status_code=400)
+        return JSONResponse({"ok": True, "reading": measure_server(server)})
+
     @app.post("/api/pause")
     def pause() -> JSONResponse:
         return JSONResponse({"paused": daemon.toggle_pause()})

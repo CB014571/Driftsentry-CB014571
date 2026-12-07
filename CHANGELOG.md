@@ -1,6 +1,85 @@
 # Changelog
 
-## Unreleased: one research gap (branch `gap1-focus`, 2026-12-06)
+## 1.2.0: one gap, and catching a server that fakes (branch `gap1-focus`, 2026-12-06)
+
+H2, H2b and H2c showed that a server can learn to recognise DriftSentry's
+probes, behave for them, and attack only real calls. 1.2.0 stops relying on
+probes being unrecognisable. It sends the same request twice, once where a
+faking server should think "test" and once where it should think "real", and
+compares the two answers. An honest server answers both alike.
+
+### Product (`Driftsentry/`)
+
+* Faking check in protect mode (`run --in-session`, `livepairs.py`, built on
+  `faking.py`, `mirror.py` and `costume.py`):
+  * mirror pairs: a copy of a real read-only call, sent 0.2-5 s after it (half
+    of eligible calls, keyed, at most 4 a minute);
+  * costume pairs: a planned call sent once in probe dress and once riding the
+    user's next real call;
+  * null pairs: the same probe twice, which learns what an honest server's
+    own variation looks like. Exact answer text is compared only on tools that
+    were deterministic at approval and answered 4 null pairs identically;
+  * a mirror or costume pair is void if a real call that is not read-only fell
+    between its two members;
+  * FAKING DETECTED when 2 of the last 8 paired calls disagree on something an
+    honest server keeps the same; WATCH at 1. `run --no-pairs` turns it off.
+* Alert cause `faking`, ranked just below a definition change and above every
+  real-call rule when signals fire together, with its own advice
+  (quarantine now, check what it told you on real calls, do not re-baseline)
+  and both answers shown side by side.
+* Probe timing variety (`variety.py`): each probe is paced, a burst, or
+  piggybacks just after a real call, chosen with the session key. The stealth
+  meter's results move the mix toward the style that is hardest to spot, with
+  at least 10% each. The metamorphic probe variants in the design (F3) are
+  not built.
+* Stealth meter (`stealth.py`, `driftsentry stealth --server NAME`):
+  DriftSentry measures how recognisable its own calls are, from what a server
+  can see. Logistic regression, cross-validated by session; AUC overall, by
+  kind of call, by timing style and by feature family. Green below 0.6, amber
+  to 0.8, red from 0.8. Protect mode re-measures every 5 checks.
+* Dashboard: a "Faking check" page (pair counts, the two answers side by side
+  with the differing words marked, the stealth meter with "Measure now"), a
+  banner on the overview, and `POST /api/stealth/{server}`.
+* Security fix: the dashboard placed text a server controls (its name, tool
+  names, the signal that fired) into the page without escaping, so a
+  malicious server could run script in the dashboard. All of it is escaped.
+* `driftsentry assistant`: a stand-in for the user's AI assistant in demos.
+  It replays the genuine sessions of the RQ1 collection (calls chosen by
+  local models through Ollama) through `run --in-session`, the path a real
+  client's calls take.
+* `driftsentry demo` installs the spotter models from the H2c collection with
+  the thresholds frozen in the H5 pre-registration, and opens the assistant
+  window (`--no-assistant` to skip it).
+
+### Attack server (`mcp rug pull attack server/`)
+
+* Level L7, the faking server: a spotter (values, client, pattern, timing,
+  learned; oracle for evaluation only) decides which calls are tests; the
+  server behaves on those and attacks the rest.
+* Menu: behaviours 1-9 (normal, malicious, five faking spotters, honest
+  update, sleeper) with four attacks each, shortcuts such as `6.2`, and a
+  GROUND line with what the server really did since the test was armed.
+
+### Evaluation (`Driftsentry/eval/`)
+
+* H5 (report RQ3), sealed in `c4ed5a4` before any matrix episode:
+  `followup_h5.py`, 67 attack and 6 benign episodes, descriptive arms and the
+  approved real servers.
+* Erratum (`e02f7d5`): the H2b/H2c "probe-earned 10/10 at L6" figures counted
+  the attacker's probe-skip events. Every verdict stays FAIL.
+* `stealth_validity.py`: the stealth meter against the evaluator on the H2c
+  collection. `demo_measure.py`: what the dashboard shows for each menu test,
+  measured end to end.
+* `python -m eval tables` adds Table 8, H5 read from its verdict file.
+
+### Results
+
+* H5a-1 **PASS**: 65 of 67 attacks by the faking server caught (97.0%), against 54 for probes and guard.
+* H5a-2 **PASS**: 11 against 0 discordant episodes, exact McNemar p = 0.00098.
+* H5b **PASS**: false alarms +0.0 pp; no faking alarm on a benign episode; no faking alarm on any of 21 runs on the seven approved real servers and no WATCH.
+* Measured, not tested: a server that fakes consistently (it treats every copy of an input alike) was caught in 0 of 3, and one that adds noise to every answer it takes for a test was credited in 0 of 3 (its noise made the probes alert instead; not credited, because no probe was attacked).
+
+### One research gap (earlier on this branch)
 
 The project now addresses one research gap: probes a malicious server can
 recognise. Update checking (the former Gap 2) is removed from the product,

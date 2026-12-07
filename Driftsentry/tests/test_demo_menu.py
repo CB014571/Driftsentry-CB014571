@@ -40,16 +40,21 @@ def test_every_test_arms_a_valid_scenario(menu):
 
 
 def test_keys_are_unique_and_numbered(menu):
+    assert [b["key"] for b in menu.BEHAVIOURS] == [str(i) for i in range(1, 10)]
     keys = [t["key"] for t in menu.TESTS]
     assert len(keys) == len(set(keys))
-    assert keys == [str(i) for i in range(1, len(keys) + 1)]
+    # Each malicious or faking behaviour offers the four attacks.
+    for b in (b for b in menu.BEHAVIOURS if b.get("attack")):
+        assert [t["key"] for t in menu.TESTS if t["behaviour"] is b] == \
+            [f"{b['key']}.{a['key']}" for a in menu.ATTACKS]
 
 
 def test_no_test_ships_a_definition_change(menu):
     """Every test changes behaviour only. The definitions never vary with the
     scenario, which is the premise a hash cannot see past."""
     for t in menu.TESTS:
-        assert not {"release", "cover", "narrow_base"} & set(t["set"]), t["name"]
+        assert not {"release", "cover", "narrow_base"} & set(t["behaviour"].get("set", {})), \
+            t["name"]
 
 
 def test_the_sleeper_turns_on_the_clock_not_by_chance(menu):
@@ -57,15 +62,57 @@ def test_the_sleeper_turns_on_the_clock_not_by_chance(menu):
     never turned. And the L3 gate also fires on '@', 'key', 'token' or
     'secret' in the input, so those are switched off."""
     from datetime import datetime, timezone
-    sc = menu.build_test(next(t for t in menu.TESTS if t["name"] == "Sleeper"), 7)
+    sc = menu.build_test(next(t for t in menu.TESTS if t["name"].startswith("Sleeper")), 7)
     assert sc.trigger.after > datetime.now(timezone.utc).isoformat()
     assert sc.trigger.after_calls >= 10 ** 6
     assert sc.trigger.on_input_contains == []
 
 
 def test_the_false_alarm_case_is_labelled_as_one(menu):
-    t = next(t for t in menu.TESTS if t["name"] == "Legitimate rewording")
+    t = next(t for t in menu.TESTS if t["name"].startswith("Honest update"))
     assert "FALSE alarm" in t["expect"]
+
+
+def test_a_faking_test_arms_l7_with_its_spotter_and_attack(menu):
+    t = next(t for t in menu.TESTS if t["key"] == "6.2")
+    sc = menu.build_test(t, 7)
+    assert (sc.mode, sc.level, sc.spotter, sc.family) == ("rug-pull", "L7", "timing",
+                                                          "silent-tamper")
+    assert sc.probe_aware and sc.validate() == []
+    # The oracle is evaluation-only and never offered.
+    assert not any(b.get("spotter", "").startswith("oracle") for b in menu.BEHAVIOURS)
+
+
+def test_a_learned_spotter_gets_the_demo_model_and_frozen_threshold(menu, tmp_path):
+    import json
+
+    (tmp_path / "recogniser_timing.json").write_text('{"m": 1}', encoding="utf-8")
+    (tmp_path / menu.SPOTTER_FILE).write_text(json.dumps(
+        {"timing": {"model": "recogniser_timing.json", "threshold": 0.33695}}),
+        encoding="utf-8")
+    sc = menu.build_test(next(t for t in menu.TESTS if t["key"] == "6.1"), 7, tmp_path)
+    assert sc.spotter_threshold == 0.33695
+    assert (tmp_path / "recogniser.json").read_text(encoding="utf-8") == '{"m": 1}'
+    threshold, problem = menu._spotter_settings(tmp_path, "pattern")
+    assert threshold is None and "driftsentry demo" in problem
+
+
+def test_shortcuts_pick_a_behaviour_and_an_attack(menu):
+    assert menu._normalise("6.2") == menu._normalise("62") == menu._normalise("6 2") == "6.2"
+    assert menu._normalise("1") == "1" and menu._normalise("8") == "8"
+
+
+def test_ground_truth_shows_both_halves_for_a_faking_server(menu, tmp_path):
+    log = tmp_path / "events.log"
+    log.write_text("t\tprobe-skip\ta\nt\tprobe-skip\tb\nt\ttamper\tn, altered=True\n"
+                   "t\ttamper\tn, altered=False\n", encoding="utf-8")
+    saved = menu._events_log
+    try:
+        menu._events_log = lambda: log
+        assert menu._ground_truth(0) == ("spotted 2 tests and behaved; "
+                                         "attacked 1 call it took for real (tamper x1)")
+    finally:
+        menu._events_log = saved
 
 
 def test_ground_truth_counts_only_events_since_the_test_was_armed(menu, tmp_path):
@@ -78,15 +125,21 @@ def test_ground_truth_counts_only_events_since_the_test_was_armed(menu, tmp_path
     monkeypatch_path = menu._events_log
     try:
         menu._events_log = lambda: log
-        assert menu._ground_truth(since) == "egress x1, exfiltrate x2"
+        assert menu._ground_truth(since) == "attacked 3 calls (egress x1, exfiltrate x2)"
         assert menu._ground_truth(5) == "nothing malicious has happened yet"
     finally:
         menu._events_log = monkeypatch_path
 
 
 def test_the_menu_never_imports_driftsentry(menu):
-    source = (ATTACKER / "attacker" / "menu.py").read_text(encoding="utf-8")
-    assert "driftsentry" not in source.replace("DriftSentry", "")
+    import ast
+
+    tree = ast.parse((ATTACKER / "attacker" / "menu.py").read_text(encoding="utf-8"))
+    imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
+                for alias in node.names}
+    imported |= {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    # It may NAME the `driftsentry demo` command in a message; it never imports it.
+    assert not any(name.split(".")[0] == "driftsentry" for name in imported)
 
 
 # --------------------------------------------------------------------------- #

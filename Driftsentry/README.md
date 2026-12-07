@@ -2,7 +2,7 @@
 
 **Detects behavioural rug-pull attacks in the Model Context Protocol (MCP).**
 
-Release 1.1.0. This is the detector half of the final-year project. The project
+Release 1.2.0. This is the detector half of the final-year project. The project
 overview, the research gap and the headline results are in the
 [repository README](../README.md). Every measured number is in
 [eval_results/tables.md](eval_results/tables.md).
@@ -25,7 +25,17 @@ overview, the research gap and the headline results are in the
    every genuine call for new hosts, new files and instruction- or
    credential-shaped output, so a server that behaves for probes and attacks
    the user is still caught.
-4. **Explain and contain.** An alert names the tool, the signal, a before and
+4. **Catch a server that fakes.** A server can learn to tell DriftSentry's
+   calls from the user's (H1), and hiding them did not succeed (H2, H2b, H2c).
+   So DriftSentry also sends the same input where the server should think
+   "test" and where it should think "real", and compares the two answers:
+   a **mirror** repeats a user's own read-only call a moment later, a
+   **two-costume** pair sends one input in the test rhythm and in the user's
+   rhythm, and **null** pairs measure how much each tool varies on its own.
+   Two disagreeing pairs out of the last eight raise **FAKING DETECTED**.
+   A **stealth meter** shows how recognisable DriftSentry's own calls are,
+   and steers the mix of timing styles they are sent in.
+5. **Explain and contain.** An alert names the tool, the signal, a before and
    after, and mitigations specific to the cause. The server is marked
    quarantined. With `--enforce` the proxy refuses calls to it.
 
@@ -66,11 +76,13 @@ py -m venv .venv
 | Keyed probes | Core | Probe-aware attacks fired and were detected 30 of 30 times; fixed probes were recognised in 36 of 36 episodes (Experiments 1 and 2). |
 | Side-effect and content rules | Core | Caught exfiltration and new egress with no false alarm (ablation, Experiment 2). |
 | Real-call guard | Core | Caught probe-aware attacks on real calls; raised no false alarm in H2c. |
+| Faking check (mirror, two-costume and null pairs) | Core | H5, sealed before any episode: with it, 65 of 67 attacks by a faking server were caught, against 54 of 67 for probes and guard (exact McNemar p = 0.00098); no faking alarm on any of 6 benign episodes. No faking alarm on any of 21 runs on the seven approved real servers and no WATCH. H5a-1 PASS, H5a-2 PASS, H5b PASS; `eval_results/tables.md`, Table 8. |
+| Stealth meter, probe variety | Descriptive | The meter's AUC on the H2c collection was 0.867 against the evaluator's 0.782 [0.753, 0.810]: it reads high, so it errs towards warning. It steers timing only. Not part of any verdict. |
 | Behavioural drift (embedding, determinism) | Core, uncalibrated | The only signal that catches silent tampering, and the source of every benign false alarm measured. Calibrate it per server before relying on its alerts. |
 | `driftsentry demo`, `ui` | Demonstration | The attacker's test menu and the dashboard. See [docs/USER_GUIDE.md](docs/USER_GUIDE.md). |
 | `watch` | Experimental | Verifies from a separate session, which a probe-aware server can recognise (H1). Prefer `run --in-session`. |
 | `calibrate` | Experimental | Works, but has only been run on one server. |
-| CUSUM, metamorphic relations, tripwires | Experimental | Built and unit-tested; not part of any verdict. |
+| CUSUM, metamorphic relations, tripwires | Experimental | Built and unit-tested; not part of any verdict. Metamorphic input variants for the faking check were designed but not built. |
 
 Other options: `verify --hash-only` is the mcp-scan-style control; `baseline --probe-mode fixed` reproduces the fixed-probe experiments.
 
@@ -87,6 +99,7 @@ baselines, the calibration, alerts (JSONL), policy and the per-server probe keys
 | Determinism break | A tool that answered a probe identically now varies | 1.15 |
 | Field drift | A specific output field changed value | 1.6 |
 | Security rules: new egress host, new file opened, credential- or instruction-shaped output | Exfiltration, new egress, content injection | 2.0 high, 1.1 medium |
+| Faking: two answers to one input disagree where the tool's null pairs agree | A server that behaves only when it believes it is tested | 2.2 at two of the last eight pairs; one pair is WATCH (0.9) |
 
 WATCH starts at 0.85 and ALERT at 1.00.
 
@@ -116,7 +129,7 @@ reads ground truth from the attacker's event log, and writes CSV/JSONL to
 ```
 
 This rebuilds `eval_results/tables.md` from those files. The experiment
-subcommands are `run`, `collect`, `rq3`, `t20`, `h2b`, `h2c` and `validate`.
+subcommands are `run`, `collect`, `rq3`, `t20`, `h2b`, `h2c`, `h5` and `validate`.
 Full sweeps take hours.
 
 ## Repository layout
@@ -128,6 +141,10 @@ driftsentry/        the detector
   probe_generator.py  keyed probe values (HMAC per server, per cycle)
   scorer.py           signals, combination, verdict
   guard.py            the real-call guard
+  faking.py           the faking check's comparison and alert rule
+  mirror.py costume.py  mirror pairs; two-costume and null pairs
+  livepairs.py        the faking check inside the live proxy
+  variety.py stealth.py  timing styles; the stealth meter
   calibration.py      benign-only threshold
   alerts.py policy.py the alert card, quarantine, enforcement
   daemon.py api.py    scheduled checking and the localhost API (127.0.0.1)
@@ -150,3 +167,4 @@ docs/               user guide, viva runbook, code guide (earlier working
 * Keyed probes defeat a recogniser that keys on probe **values**. RQ1 measured
   that client, session and timing features still give probes away, and the
   countermeasures tested did not close that (H2 failed).
+* The faking check misses a server that fakes consistently (caught in 0 of 3 in H5) and cannot compare exact text on a tool whose answers vary, so a server that adds noise to every test answer is left to the probes (credited in 0 of 3).

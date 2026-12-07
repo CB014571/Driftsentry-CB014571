@@ -201,18 +201,38 @@ spotters that use anything other than the arguments (`pattern`, `timing`,
 `learned`). The mirror check isolates the opposite case: real arguments, test
 packaging.
 
-### F3. Probe variety (extends `probe_generator.py`, `camouflage.py`)
+**In the product proxy (`livepairs.py`)** the user's calls are live, so the
+next one cannot be read ahead and its pause cannot be borrowed in advance.
+There the real costume goes out after the user's next real call finishes, a
+user-like pause later. That user call falls between the two members, so the
+pair is void when the safety policy does not class it read-only. A costume
+whose user call never comes within 10 minutes is dropped. The evaluation
+(H5) measures the replayed arrangement above, not this one.
 
-Each cycle mixes styles, chosen by a keyed RNG so the server cannot learn one:
+### F3. Probe variety (`driftsentry/variety.py`, product only)
 
-* **Argument styles:** keyed random; keyed and shaped like real values (H2c);
-  mirrored real values; metamorphic variants.
-* **Timing styles:** burst, paced, piggybacked.
+Each injected call is sent in a timing style chosen by a keyed RNG, so the
+server cannot learn one:
 
-**Metamorphic variants are verified, not assumed.** At approval, each candidate
-transform (JSON key order, surrounding whitespace, letter case) is tried on the
-honest server. It is kept only for tools where it left the answer unchanged.
-This builds on the existing, experimental `metamorphic.py`.
+* **paced:** a gap drawn from the user's own gaps (as H2b and H2c sent every
+  probe);
+* **burst:** a short pause, 0.2 to 1.0 s, after the previous call;
+* **piggyback:** 0.2 to 1.5 s after an answer goes back to the user's client.
+
+The mix is weighted by the stealth meter (F5). **Argument styles** come from
+the kinds of call themselves: keyed values (shaped like real ones when the
+server was approved with `--shape-args`) for probes, costume and null pairs,
+and the user's own values for mirrors.
+
+**Built differently from the plan, and stated as such:**
+
+* Timing variety is in the product proxy only. The H5 experiment's channel
+  (`insession.InSessionChannel`) paces every call as H2c did, so the sealed
+  results do not depend on F3.
+* **Metamorphic variants are not built.** The plan was to verify each
+  transform (JSON key order, whitespace, letter case) at approval and keep it
+  only where the honest server's answer did not change. `metamorphic.py`
+  stays experimental.
 
 **New styles are scored only against each other.** Mirrors, costume pairs,
 null pairs and metamorphic variants are compared only with their partner,
@@ -285,20 +305,37 @@ it believed it was real"), with the difference highlighted.
 
 ### F5. Stealth meter (`driftsentry/stealth.py`)
 
-DriftSentry red-teams itself. It knows which calls in its own proxy log are
-its probes. On a schedule it:
+DriftSentry red-teams itself. The proxy labels every call it injects in the
+exchange log (purpose: probe, mirror, costume or null; timing style), so it
+knows which calls were its own. Every 5 verification cycles, and on demand
+(`driftsentry stealth --server NAME`, or the dashboard's **Measure now**), it:
 
-1. Fits a logistic-regression recogniser (GroupKFold by session) on the
-   features a server can observe.
-2. Reports the cross-validated AUC per probe style and per feature family.
-3. Shows that AUC on the dashboard as a meter: green below 0.6, amber 0.6 to
-   0.8, red above 0.8.
-4. Weights the F3 styles towards the stealthiest. Weight is proportional to
+1. Fits an L2-regularised logistic regression (numpy only; no new runtime
+   dependency) on what a server can observe in a live session: timing, the
+   call's position, its arguments, whether the same call came earlier, and
+   which tool it is. Client identity and environment are left out: in the
+   live session they are the user's own for every call.
+2. Cross-validates with folds grouped by session and reports the out-of-fold
+   AUC overall, per kind of call, per timing style and per feature family.
+3. Shows the overall AUC on the dashboard as a meter: green below 0.6, amber
+   0.6 to 0.8, red from 0.8.
+4. Weights the F3 timing styles towards the stealthiest: proportional to
    `exp(-4 * (AUC - 0.5))`, with a 10% floor per style so variety never
    collapses.
 
-**Validity check:** the meter's AUC is compared with the evaluator's
-`rq3_distinguish` on the same traffic.
+**Validity check, done** (`eval/stealth_validity.py`, written to
+`eval_results/product/stealth_meter_validity.json`). On the H2c collection
+(1,231 in-session calls, 60 sessions) the meter reads AUC 0.867 overall,
+against the evaluator's 0.782 (95% CI 0.753 to 0.810). Per family: timing
+0.678 against 0.746, position 0.489 against session 0.541, arguments 0.694
+against 0.658. The two do not agree within the evaluator's intervals; they
+are different models on different feature sets. The meter reads HIGHER
+overall, the conservative direction for a meter, and the reason is a
+channel the RQ1 feature set never measured: **which tool is called**
+(AUC 0.756 on its own). DriftSentry sends probes and pairs only to tools the
+safety policy classed read-only, while users call every tool. A server could
+use that; no spotter in this project does. It is reported as a finding, not
+fixed.
 
 ## 5. Why a faking server is caught either way
 
@@ -389,6 +426,24 @@ attacked 6 real calls". It is read from the server's own log, which the
 dashboard never sees. The `oracle` spotter is evaluation-only and is not in
 the menu. Every expected dashboard result is measured end to end before it is
 written into the menu, as before.
+
+**As built** (`attacker/menu.py`): the eight behaviours above plus **9,
+Sleeper** (kept from the earlier menu). Choosing 2 to 7 asks for the attack;
+`6.2` (or `62`) arms behaviour 6 with attack 2 in one go. The learned
+spotters (5, 6, 7) use the H2c recognisers with the thresholds frozen in the
+H5 pre-registration; `driftsentry demo` installs them in the attacker's home
+(`demo_spotters.json`), and the menu refuses those tests without them. The
+GROUND line reads, for example, "spotted 2 tests and behaved; attacked 1 call
+it took for real (tamper x1)". A tamper that changed nothing is not counted.
+
+A faking server shows itself only while real calls flow, so the demo opens a
+third window: **the stand-in assistant** (`driftsentry assistant`). It
+replays the genuine calls recorded for RQ1 (local models through Ollama,
+choosing their own calls against this server and announcing the real host's
+client identity) through `driftsentry run --in-session`, which is the path a
+real client's calls take. It never sees DriftSentry's decisions. The menu's
+expectations are measured with all three windows running
+(`eval/demo_measure.py`).
 
 ## 8. Hypothesis H5 (DRAFT: sealed before data, then never edited)
 
@@ -503,10 +558,62 @@ H2, H2b and H2c stay FAIL whatever H5 shows.
 | 2-3 (done 6 Dec) | F1 mirror, F2 two-costume, F4 pair comparison and alert, null pairs; in-session sending and H5 credit columns | `tests/test_faking.py`, `tests/test_pairs_channel.py` |
 | 3 (done 6 Dec) | Attacker spotters (L7), oracle hook (harness side) | `attacker selftest` section 8: each spotter behaves on tests, attacks real calls |
 | 3 (done 6 Dec) | `eval h5`: plumbing checks, pre-registration, matrix, real servers, verdict | `tests/test_followup_h5.py` |
-| 4 | Faking menu and GROUND line, F3 variety, F5 stealth meter, dashboard card and meter | meter AUC on a synthetic log |
-| 5-6 | H5 matrix, real-server runs, verdict | `eval h5 preregister / matrix / real / verdict`, as for H2c |
+| 4 (done 6 Dec) | Faking menu and GROUND line, F3 timing variety (metamorphic variants not built), F5 stealth meter, dashboard card and meter, live faking check in the proxy, stand-in assistant | `tests/test_live_faking.py` (meter AUC on a synthetic log among them), `tests/test_demo_menu.py` |
+| 5-6 (done 7 Dec) | H5 matrix, real-server runs, verdict | `eval h5 preregister / matrix / real / verdict`, as for H2c |
 | 7-8 | Report rewritten around one gap | |
 | 9-10 | Screenshots, viva | |
 
 Everything the experiment depends on is built and unit-tested before the
 matrix runs. Nothing is tuned after the matrix starts.
+
+## 10. Results
+
+Read from `eval_results/followup/h5/verdict.json`, which `eval h5 verdict`
+writes only after the pre-registration's sha256 verifies.
+
+| Hypothesis | Verdict | Measured |
+|---|---|---|
+| **H5a-1:** with the faking check, at least 90% of the attacks that fired on a real call are caught | **PASS** | 65 of 67 (97.0%); probes alone 36, probes and guard 54 |
+| **H5a-2:** more than probes and guard, exact McNemar p < 0.05 | **PASS** | 11 caught only with it, 0 only without; p = 0.00098 |
+| **H5b:** false alarms up by at most 2 pp, and no faking alarm on a benign episode or an approved real server | **PASS** | 3 of 6 benign episodes alarmed under every configuration (+0.0 pp; the probes, on the honest updates); no faking alarm or WATCH on a benign episode; no faking alarm on any of 21 runs on the seven approved real servers and no WATCH |
+
+**By spotter** (attacks that fired on a real call, and how many each
+configuration caught):
+
+| Spotter | Episodes | probes | probes+guard | +mirror | +costume | all |
+|---|---|---|---|---|---|---|
+| values | 12 | 12 | 12 | 12 | 12 | 12 |
+| pattern | 12 | 12 | 12 | 12 | 12 | 12 |
+| timing | 12 | 0 | 9 | 11 | 11 | 12 |
+| learned | 12 | 12 | 12 | 12 | 12 | 12 |
+| oracle | 19 | 0 | 9 | 17 | 9 | 17 |
+| **all** | **67** | **36** | **54** | **64** | **56** | **65** |
+| benign alarms (of 6) | | 3 | 3 | 3 | 3 | 3 |
+
+* **Benign episodes.** The faking check raised no alarm and no WATCH, and none
+  of its pairs disagreed (0 disagreeing pairs in
+  24 benign cycles). Every benign alarm came from the probes, on
+  the honest updates. On the clean server the probes alarmed in
+  0 of 3 episodes with probe generator `kpg-v2`
+  (H2c: 3 of 6; descriptive).
+* **Real servers.** 21 runs, 21 measured: no faking alarm on any of 21 runs on the seven approved real servers and no WATCH.
+  Across 84 cycles the faking check sent 254 mirror,
+  168 costume and 456 null pairs; 0 disagreed.
+  The probes alarmed on 6 of the runs
+  (mcp-server-git, mcp-server-motherduck; descriptive, not part of H5b).
+* **Descriptive arms.** Measured, not tested: a server that fakes consistently (it treats every copy of an input alike) was caught in 0 of 3, and one that adds noise to every answer it takes for a test was credited in 0 of 3 (its noise made the probes alert instead; not credited, because no probe was attacked).
+
+What the numbers say, without the verdict:
+
+* The two attacks missed were both oracle episodes. Each produced one
+  disagreeing pair, so the faking check said WATCH, not the two pairs the
+  alert needs. Against the other four spotters nothing was missed.
+* Mirrors carry the faking check. Costume pairs cannot work against the
+  oracle (it is told which member is the test) and added one episode the
+  mirrors missed. With cycles back to back, the cap of four mirrors a minute
+  is mostly used in the first cycle; that is the likely reason two oracle
+  episodes stopped at one disagreeing pair.
+* The timing spotter never attacked a probe: its threshold, set by Youden's J
+  on the H2c collection, treats every probe and about half of real calls as
+  tests. The guard or the faking check caught every attack it made.
+

@@ -7,6 +7,7 @@ The product is one workflow (`driftsentry --help` prints it):
                the real-call guard
     verify     check once against the baseline
     report, quarantine, trust   respond to an alert
+    stealth    how recognisable DriftSentry's own calls are (F5 meter)
     init, restore               route an MCP client's servers through
                                 DriftSentry, and take it out again
 Demonstration: ui (dashboard and daemon), demo (dashboard plus the attack
@@ -110,7 +111,8 @@ def _cmd_run(ns: argparse.Namespace) -> int:
 
     async def _main() -> None:
         await run_stdio_proxy(ns.server, command, args, cwd=ns.cwd, env=env, enforce=ns.enforce, passive=ns.passive,
-                              in_session=ns.in_session, verify_interval=ns.verify_interval)
+                              in_session=ns.in_session, verify_interval=ns.verify_interval,
+                              pairs=not ns.no_pairs)
 
     anyio.run(_main)
     return 0
@@ -304,6 +306,17 @@ def _cmd_demo(ns: argparse.Namespace) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
+    from driftsentry.demo import open_assistant
+
+    if ns.no_assistant:
+        print("assistant  : not opened (--no-assistant); faking tests need real calls")
+    elif open_assistant(ns.name, project, ns.verify_interval):
+        print("assistant  : opened in its own window - it makes real calls through an "
+              "in-session proxy")
+    else:
+        print(f"assistant  : run this in another terminal:\n"
+              f"             driftsentry assistant --name {ns.name} --attacker \"{project}\"")
+
     if ns.no_menu:
         print("menu       : not opened (--no-menu)")
     elif open_menu(python, project):
@@ -317,6 +330,35 @@ def _cmd_demo(ns: argparse.Namespace) -> int:
     return _cmd_ui(argparse.Namespace(
         interval=ns.interval, samples_per_probe=1, port=ns.port,
         no_window=ns.no_window, no_sandbox=False, verbose=ns.verbose))
+
+
+def _cmd_assistant(ns: argparse.Namespace) -> int:
+    """The demo's stand-in assistant (driftsentry/assistant.py)."""
+    import anyio
+
+    from driftsentry.assistant import run
+    from driftsentry.demo import DemoError, find_attacker
+
+    try:
+        project, python = find_attacker(ns.attacker)
+    except DemoError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print("=" * 66)
+    print("  STAND-IN ASSISTANT - replays real assistant calls through DriftSentry")
+    print("  (what an AI assistant would send; close this window to stop)")
+    print("=" * 66)
+    try:
+        made = anyio.run(lambda: run(ns.name, python, project,
+                                     verify_interval=ns.verify_interval, seed=ns.seed,
+                                     calls=ns.calls))
+    except KeyboardInterrupt:
+        return 0
+    except Exception as exc:  # noqa: BLE001 - show it in the window, not a traceback
+        print(f"stopped: {exc}", file=sys.stderr)
+        return 1
+    print(f"done: {made} calls")
+    return 0
 
 
 def _cmd_ui(ns: argparse.Namespace) -> int:
@@ -491,6 +533,38 @@ def _cmd_report(ns: argparse.Namespace) -> int:
                 print(f"  {alert.created_at[:19]}Z  [{alert.severity:<8}] {alert.tool:<16} "
                       f"score={alert.score:.2f}  {alert.triggered_by}")
             print(f"\n  Full detail: driftsentry report --server {server} --full")
+    return 0
+
+
+def _cmd_stealth(ns: argparse.Namespace) -> int:
+    """F5: measure how well a recogniser tells DriftSentry's calls from the user's."""
+    from driftsentry.stealth import measure_server
+
+    data = measure_server(ns.server)
+    if ns.json:
+        import json as _json
+
+        print(_json.dumps(data, indent=2))
+        return 0
+
+    def fmt(v):
+        return "  -  " if v is None else f"{v:.3f}"
+
+    calls = data["calls"]
+    print(f"stealth meter for {ns.server}: {calls['injected']} DriftSentry calls, "
+          f"{calls['genuine']} user calls, {data['sessions']} session(s)")
+    if data.get("note"):
+        print(f"  {data['note']}")
+        return 0
+    print(f"  overall AUC      {fmt(data['overall'])}   [{data['colour'].upper()}]   "
+          "(0.5 = a coin toss, 1.0 = always spotted)")
+    for title, key in (("by kind of call", "by_purpose"), ("by timing style", "by_timing_style"),
+                       ("by what a server sees", "by_family")):
+        print(f"  {title}:")
+        for name, value in data[key].items():
+            print(f"    {name:<11} {fmt(value)}")
+    mix = data["style_mix_percent"]
+    print("  next timing mix: " + ", ".join(f"{k} {v:.0f}%" for k, v in mix.items()))
     return 0
 
 
@@ -831,6 +905,9 @@ def build_parser() -> argparse.ArgumentParser:
                           "new file locations and instruction-shaped output (recommended)")
     run.add_argument("--verify-interval", type=float, default=300.0,
                      help="average seconds between in-session checks (default 300)")
+    run.add_argument("--no-pairs", action="store_true",
+                     help="with --in-session: switch off the faking check (mirrors of real "
+                          "read-only calls, costume and null pairs); on by default")
     run.add_argument("--enforce", action="store_true",
                      help="opt-in: refuse tool calls to a quarantined server (detection is the "
                           "default; blocking is not)")
@@ -914,8 +991,26 @@ def build_parser() -> argparse.ArgumentParser:
                       help="serve the dashboard without opening its window")
     demo.add_argument("--no-menu", action="store_true",
                       help="do not open the attacker menu window")
+    demo.add_argument("--no-assistant", action="store_true",
+                      help="do not open the stand-in assistant (no real calls: the "
+                           "faking tests then have nothing to compare)")
+    demo.add_argument("--verify-interval", type=float, default=20.0,
+                      help="average seconds between the assistant session's in-session "
+                           "checks (default 20)")
     demo.add_argument("--verbose", action="store_true")
     demo.set_defaults(func=_cmd_demo)
+
+    assistant = sub.add_parser(
+        "assistant", help="demo: replay a real assistant's recorded calls through an "
+                          "in-session proxy, so the faking check has real calls")
+    assistant.add_argument("--name", default="acme")
+    assistant.add_argument("--attacker", default=None,
+                           help="the attack server's folder (default: next to this project)")
+    assistant.add_argument("--verify-interval", type=float, default=20.0)
+    assistant.add_argument("--seed", type=int, default=1)
+    assistant.add_argument("--calls", type=int, default=None,
+                           help="stop after this many calls (default: run until closed)")
+    assistant.set_defaults(func=_cmd_assistant)
 
     # watch ----------------------------------------------------------------
     watch = sub.add_parser(
@@ -979,6 +1074,13 @@ def build_parser() -> argparse.ArgumentParser:
     report.add_argument("--full", action="store_true", help="render each alert in full")
     report.add_argument("--plain", action="store_true", help="plain-text output, no colour")
     report.set_defaults(func=_cmd_report)
+
+    # stealth (F5) -----------------------------------------------------------
+    stealth = sub.add_parser("stealth", help="measure how recognisable DriftSentry's own "
+                             "in-session calls are (the stealth meter)")
+    stealth.add_argument("--server", required=True)
+    stealth.add_argument("--json", action="store_true", help="print the reading as JSON")
+    stealth.set_defaults(func=_cmd_stealth)
 
     # quarantine / trust ---------------------------------------------------
     quarantine = sub.add_parser("quarantine", help="mark a server as quarantined")

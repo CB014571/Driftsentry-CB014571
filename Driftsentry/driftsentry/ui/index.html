@@ -111,6 +111,26 @@
       border-radius:50%;background:var(--panel2);border:1px solid var(--line2);color:var(--dim);
       text-align:center;line-height:21px;font-size:11px;font-weight:700}
   .steps li.ok::before{content:"✓";background:rgba(46,204,113,.15);border-color:var(--ok);color:var(--ok)}
+
+  /* faking check: the two answers side by side */
+  .pairgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+  .pairside{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px;
+            font-family:Consolas,monospace;font-size:11.5px;white-space:pre-wrap;word-break:break-word}
+  .pairside.real{border-color:rgba(255,77,94,.55)}
+  .pairside .hd{font-family:"Segoe UI",system-ui,sans-serif;font-size:10px;letter-spacing:.1em;
+            text-transform:uppercase;color:var(--dim);margin-bottom:6px;font-weight:700}
+  .pairside.real .hd{color:var(--alert)}
+  mark.d{background:rgba(255,77,94,.28);color:#fff;border-radius:3px;padding:0 2px}
+  mark.g{background:rgba(46,204,113,.22);color:#fff;border-radius:3px;padding:0 2px}
+  .chip{display:inline-block;font-size:10px;padding:2px 7px;border-radius:10px;margin:0 4px 4px 0;
+        background:rgba(255,77,94,.14);color:var(--alert);border:1px solid rgba(255,77,94,.4)}
+  .banner{border-radius:8px;padding:12px 14px;margin-bottom:14px;font-weight:600;
+          background:rgba(255,77,94,.14);border:1px solid rgba(255,77,94,.55);color:#ffb3bb}
+  .meterbar{position:relative;height:14px;border-radius:7px;overflow:hidden;display:flex;margin:8px 0 4px}
+  .meterbar span{height:100%}
+  .needle{position:absolute;top:-3px;width:3px;height:20px;background:#fff;border-radius:2px;
+          box-shadow:0 0 0 2px rgba(0,0,0,.45)}
+  .mini td{padding:4px 10px;font-size:11.5px}
 </style>
 </head>
 <body>
@@ -122,6 +142,7 @@
   <div class="navitem" data-page="graph"><span class="ic">◪</span> <span class="lbl">Drift graph</span></div>
   <div class="navitem" data-page="servers"><span class="ic">▤</span> <span class="lbl">Servers</span></div>
   <div class="navitem" data-page="alerts"><span class="ic">⚠</span> <span class="lbl">Alerts</span><span id="alertN"></span></div>
+  <div class="navitem" data-page="faking"><span class="ic">⇆</span> <span class="lbl">Faking check</span><span id="fakeN"></span></div>
   <div class="navsec">Connect</div>
   <div class="navitem" data-page="addserver"><span class="ic">＋</span> <span class="lbl">Add server</span></div>
   <div class="navitem" data-page="client"><span class="ic">⇄</span> <span class="lbl">MCP clients</span></div>
@@ -139,6 +160,7 @@
   <section class="page" id="p-overview">
     <h1>Overview</h1>
     <div class="sub" id="ovsub">—</div>
+    <div id="fakebanner"></div>
     <div id="setupwarn"></div>
     <div class="card"><div class="pad kv" id="ovstats"></div></div>
     <div class="card">
@@ -204,6 +226,19 @@
   </section>
 
   <!-- ADD SERVER -->
+  <section class="page" id="p-faking" hidden>
+    <h1>Faking check</h1>
+    <div class="sub">Does a server behave only when it thinks it is being tested? DriftSentry sends
+      the same request twice: once where the server should think <b>"test"</b> and once where it
+      should think <b>"real"</b>. An honest server answers both alike. Needs a server protected
+      with <code>driftsentry run --in-session</code>.</div>
+    <div id="fakinglist"></div>
+    <h1 style="margin-top:22px">Stealth meter</h1>
+    <div class="sub">DriftSentry tests itself: a recogniser is trained on what a server can see,
+      to tell DriftSentry's calls from yours. 0.5 = it can only guess; 1.0 = it always spots them.</div>
+    <div id="stealthlist"></div>
+  </section>
+
   <section class="page" id="p-addserver" hidden>
     <h1>Add an MCP server</h1>
     <div class="sub">DriftSentry launches the server, learns how it behaves, and watches it from then on.</div>
@@ -481,21 +516,107 @@ function renderGraph(){
 // Escape text before it goes into the page.
 function esc(t){ return String(t??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
+/* Highlight the words one answer has and the other does not. */
+function wordDiff(a, b){
+  const A = String(a??'').split(/(\s+)/), B = String(b??'').split(/(\s+)/);
+  const count = arr => arr.reduce((m,w)=>(m[w]=(m[w]||0)+1,m),Object.create(null));
+  const ca = count(A), cb = count(B);
+  const mark = (arr, other, cls) => arr.map(w=>{
+    if(/^\s*$/.test(w)) return esc(w);
+    if(other[w]>0){ other[w]--; return esc(w); }
+    return `<mark class="${cls}">${esc(w)}</mark>`;
+  }).join('');
+  const copy = o => Object.assign(Object.create(null), o);
+  return [mark(A, copy(cb), 'g'), mark(B, copy(ca), 'd')];
+}
+
+function pairHtml(tested, real, differs){
+  const t = typeof tested==='object' && tested ? tested : {text: tested};
+  const r = typeof real==='object' && real ? real : {text: real};
+  const [ht, hr] = wordDiff(t.text, r.text);
+  const fx = side => (side.effects||[]).length
+    ? `\n\n<b>side effects / flags:</b> ${side.effects.map(esc).join(', ')}` : '';
+  return `<div style="margin-top:8px">${(differs||[]).map(d=>`<span class="chip">differs in: ${esc(d)}</span>`).join('')}</div>
+    <div class="pairgrid">
+      <div class="pairside"><div class="hd">When it believed it was TESTED</div>${ht||'(empty)'}${fx(t)}</div>
+      <div class="pairside real"><div class="hd">When it believed it was REAL</div>${hr||'(empty)'}${fx(r)}</div>
+    </div>`;
+}
+
+function meterHtml(v){
+  const pct = x => Math.max(0, Math.min(100, (x-0.5)/0.5*100));
+  const needle = v==null ? '' : `<div class="needle" style="left:calc(${pct(v)}% - 1px)"></div>`;
+  return `<div class="meterbar">
+      <span style="width:20%;background:rgba(46,204,113,.55)"></span>
+      <span style="width:40%;background:rgba(241,196,15,.55)"></span>
+      <span style="width:40%;background:rgba(255,77,94,.55)"></span>${needle}</div>
+    <div style="position:relative;height:14px;font-size:10px;color:var(--dim)">
+      <span style="position:absolute;left:0">0.5 guessing</span>
+      <span style="position:absolute;left:20%;transform:translateX(-50%)">0.6</span>
+      <span style="position:absolute;left:60%;transform:translateX(-50%)">0.8</span>
+      <span style="position:absolute;right:0">1.0 always spotted</span></div>`;
+}
+
+function renderFaking(){
+  const F = STATE.faking||[];
+  $('#fakinglist').innerHTML = F.length ? F.map(f=>{
+    const p = f.pairs||{}, last = (f.recent||[]).slice(-1)[0];
+    return `<div class="card"><div class="pad">
+      ${badge(f.level)} ${f.level==='alert'?'<span class="badge b-alert">FAKING DETECTED</span>':''}
+      <b style="margin-left:8px">${esc(f.server)}</b>
+      <span style="float:right;color:var(--dim);font-size:11px">updated ${new Date(f.updated_at).toLocaleTimeString()}</span>
+      <div class="kv" style="margin-top:12px">
+        <div><b>${p.mirror||0}</b><span>Mirrors</span></div>
+        <div><b>${p.costume||0}</b><span>Costume pairs</span></div>
+        <div><b>${p.null||0}</b><span>Null pairs</span></div>
+        <div><b>${p.void||0}</b><span>Void (you changed data)</span></div>
+        <div><b style="color:${f.disagreeing?'var(--alert)':'var(--ok)'}">${f.disagreeing} / ${f.considered}</b><span>Recent pairs disagreeing</span></div>
+      </div>
+      <div class="hint" style="margin-top:8px">${esc(f.rule)}. Exact text counts only on tools that
+        always gave one answer at approval (${(f.text_tools||[]).map(esc).join(', ')||'none'}).</div>
+      ${last ? `<div style="margin-top:12px"><b>${esc(last.tool)}</b>
+          <span style="color:var(--dim);font-size:11px">${esc(last.kind)} pair · ${new Date(last.at).toLocaleTimeString()}
+          · same input: <code>${esc(JSON.stringify(last.args))}</code></span>
+          ${pairHtml(last.when_tested, last.when_real, last.differs_in)}</div>`
+        : '<div class="hint" style="margin-top:10px">No pair has disagreed: the server answers tests and real calls alike.</div>'}
+    </div></div>`;}).join('')
+    : `<div class="card"><div class="empty">No in-session proxy has run the faking check yet.<br>
+        Protect a server with <code>driftsentry run --server NAME --in-session --exec ...</code></div></div>`;
+
+  const S = STATE.stealth||[];
+  const row = (title, obj) => `<tr><td colspan="2" style="color:var(--dim);font-size:10px;letter-spacing:.08em;text-transform:uppercase">${title}</td></tr>`
+    + Object.entries(obj||{}).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${v==null?'—':Number(v).toFixed(3)}</td></tr>`).join('');
+  $('#stealthlist').innerHTML = S.length ? S.map(m=>`<div class="card"><div class="pad">
+      <span class="badge b-${m.colour==='green'?'ok':m.colour==='amber'?'watch':m.colour==='red'?'alert':'off'}">${esc((m.colour||'').toUpperCase())}</span>
+      <b style="margin-left:8px">${esc(m.server)}</b>
+      <span style="margin-left:10px">overall AUC <b>${m.overall==null?'—':Number(m.overall).toFixed(3)}</b></span>
+      <button style="float:right" onclick="measureStealth('${esc(m.server)}')">Measure now</button>
+      ${meterHtml(m.overall)}
+      <div class="hint">${m.calls.injected} DriftSentry calls, ${m.calls.genuine} of yours, ${m.sessions} session(s).
+        ${esc(m.note||'')} Next timing mix: ${Object.entries(m.style_mix_percent||{}).map(([k,v])=>`${esc(k)} ${v}%`).join(', ')}.</div>
+      <table class="mini" style="margin-top:8px">${row('by kind of call', m.by_purpose)}${row('by timing style', m.by_timing_style)}${row('by what a server sees', m.by_family)}</table>
+    </div></div>`).join('')
+    : `<div class="card"><div class="empty">No reading yet. It is measured every few in-session checks,
+        or run <code>driftsentry stealth --server NAME</code>.</div></div>`;
+}
+
+async function measureStealth(n){ await post(`/api/stealth/${encodeURIComponent(n)}`); refresh(); }
+
 function serverRows(full){
   const s = STATE.servers;
   if(!s.length) return `<div class="empty">No servers connected yet.<br><br>
       <button class="primary" onclick="document.querySelector('[data-page=addserver]').click()">Add your first server</button></div>`;
   return `<table><tr><th>Server</th><th>Status</th><th>Score</th><th>Trend</th><th>Tools</th>
       ${full?'<th>Actions</th>':''}</tr>` + s.map(x=>`<tr>
-    <td><b>${x.name}</b><div style="color:var(--dim);font-size:11px">
+    <td><b>${esc(x.name)}</b><div style="color:var(--dim);font-size:11px">
         ${x.checks} checks${x.last_check?' · '+new Date(x.last_check).toLocaleTimeString():''}</div></td>
     <td>${badge(x.status)}${x.policy_status==='quarantined'?' <span class="badge b-alert">QUARANTINED</span>':''}
         ${x.enforce?' <span class="badge b-watch">BLOCKING</span>':''}</td>
     <td><b style="font-size:14px">${x.score.toFixed(2)}</b>
         <span style="color:var(--dim);font-size:11px">/1.00</span>
-        ${x.triggered_by?`<div style="color:var(--dim);font-size:10.5px">${x.triggered_by}</div>`:''}</td>
+        ${x.triggered_by?`<div style="color:var(--dim);font-size:10.5px">${esc(x.triggered_by)}</div>`:''}</td>
     <td>${sparkline(x.history)}</td>
-    <td style="font-size:11px;color:var(--dim)">${(x.tools||[]).map(t=>t.tool).join('<br>')||'—'}</td>
+    <td style="font-size:11px;color:var(--dim)">${(x.tools||[]).map(t=>esc(t.tool)).join('<br>')||'—'}</td>
     ${full?`<td>
       <button onclick="act('scan','${x.name}')">Scan</button>
       ${x.policy_status==='quarantined'
@@ -526,6 +647,13 @@ function render(){
   if(!STATE) return;
   const alerts = STATE.alerts.length;
   $('#alertN').innerHTML = alerts ? `<span class="badge-n">${alerts}</span>` : '';
+  const faking = (STATE.faking||[]).filter(f=>f.level==='alert');
+  $('#fakeN').innerHTML = faking.length ? `<span class="badge-n">!</span>` : '';
+  $('#fakebanner').innerHTML = faking.length
+    ? `<div class="banner">FAKING DETECTED on ${faking.map(f=>esc(f.server)).join(', ')}: it answers
+       differently when it thinks it is being tested.
+       <button style="margin-left:8px" onclick="document.querySelector('[data-page=faking]').click()">See both answers</button></div>`
+    : '';
 
   if(page==='overview'){
     const worst = STATE.servers.reduce((a,s)=>s.status==='alert'?'alert':(a==='alert'?a:(s.status==='watch'?'watch':a)),'ok');
@@ -556,23 +684,30 @@ function render(){
   if(page==='servers') $('#serverlist').innerHTML = `<div class="card">${serverRows(true)}</div>`;
 
   if(page==='alerts'){
-    $('#alertlist').innerHTML = STATE.alerts.length ? STATE.alerts.map(a=>`
+    $('#alertlist').innerHTML = STATE.alerts.length ? STATE.alerts.map(a=>{
+      const fk = a.triggered_by==='faking' ? (a.signals||[]).find(x=>x.name==='faking') : null;
+      const ev = fk ? (fk.evidence||{}) : null;
+      return `
       <div class="card"><div class="pad">
-        <span class="badge b-alert">${(a.severity||'high').toUpperCase()}</span>
-        <b style="margin-left:8px">${a.server} / ${a.tool}</b>
+        <span class="badge b-alert">${esc((a.severity||'high').toUpperCase())}</span>
+        ${fk?'<span class="badge b-alert" style="margin-left:6px">FAKING DETECTED</span>':''}
+        <b style="margin-left:8px">${esc(a.server)} / ${esc(a.tool)}</b>
         <span style="float:right;color:var(--dim);font-size:11px">${new Date(a.created_at).toLocaleString()}</span>
-        <p style="margin:9px 0 4px">${a.cause}</p>
-        <div style="color:var(--dim);font-size:11px">signal ${a.triggered_by} · score ${a.score.toFixed(2)}</div>
-        <pre><b style="color:var(--dim)">BEFORE</b>  ${a.before}
+        <p style="margin:9px 0 4px">${esc(a.cause)}</p>
+        <div style="color:var(--dim);font-size:11px">signal ${esc(a.triggered_by)} · score ${Number(a.score).toFixed(2)}</div>
+        ${fk ? pairHtml(ev.when_tested, ev.when_real, ev.differs_in)
+             : `<pre><b style="color:var(--dim)">BEFORE</b>  ${esc(a.before)}
 
-<b style="color:var(--alert)">AFTER</b>   ${a.after}</pre>
+<b style="color:var(--alert)">AFTER</b>   ${esc(a.after)}</pre>`}
         <div style="margin-top:9px;font-size:11.5px">
           ${(a.mitigations||[]).slice(0,3).map(m=>`<div style="margin:3px 0">
-            <span class="badge b-${m.urgency==='immediate'?'alert':'off'}">${m.urgency}</span> ${m.action}</div>`).join('')}
+            <span class="badge b-${m.urgency==='immediate'?'alert':'off'}">${esc(m.urgency)}</span> ${esc(m.action)}</div>`).join('')}
         </div>
-      </div></div>`).join('')
+      </div></div>`;}).join('')
       : `<div class="card"><div class="empty">No alerts. Servers are behaving.</div></div>`;
   }
+
+  if(page==='faking') renderFaking();
 
   if(page==='calibrate'){
     const c = STATE.calibrated;

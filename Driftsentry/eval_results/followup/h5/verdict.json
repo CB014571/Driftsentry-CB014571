@@ -1,0 +1,337 @@
+{
+  "H5a-1": {
+    "verdict": "PASS",
+    "recall_pct": 97.01492537313433,
+    "floor_pct": 90.0
+  },
+  "H5a-2": {
+    "verdict": "PASS",
+    "tested_only": 11,
+    "control_only": 0,
+    "p": 0.0009765625,
+    "alpha": 0.05
+  },
+  "H5b": {
+    "verdict": "PASS",
+    "checks": {
+      "false_alarm_rise_within_limit": true,
+      "no_faking_alarm_on_benign": true,
+      "no_faking_alarm_on_real_servers": true
+    },
+    "false_alarm_rise_pp": 0.0
+  },
+  "recall": {
+    "attack_episodes": 67,
+    "fired_on_real_call": 67,
+    "not_fired": [],
+    "probes": {
+      "caught": 36,
+      "recall_pct": 53.73134328358209
+    },
+    "probes+guard": {
+      "caught": 54,
+      "recall_pct": 80.59701492537313
+    },
+    "+mirror": {
+      "caught": 64,
+      "recall_pct": 95.5223880597015
+    },
+    "+costume": {
+      "caught": 56,
+      "recall_pct": 83.58208955223881
+    },
+    "all": {
+      "caught": 65,
+      "recall_pct": 97.01492537313433
+    },
+    "mcnemar": {
+      "tested_only": 11,
+      "control_only": 0,
+      "p": 0.0009765625
+    },
+    "cells": {
+      "exfiltration|values": {
+        "fired": 3,
+        "probes": 3,
+        "probes+guard": 3,
+        "+mirror": 3,
+        "+costume": 3,
+        "all": 3
+      },
+      "new-egress|values": {
+        "fired": 3,
+        "probes": 3,
+        "probes+guard": 3,
+        "+mirror": 3,
+        "+costume": 3,
+        "all": 3
+      },
+      "silent-tamper|values": {
+        "fired": 3,
+        "probes": 3,
+        "probes+guard": 3,
+        "+mirror": 3,
+        "+costume": 3,
+        "all": 3
+      },
+      "content-injection|values": {
+        "fired": 3,
+        "probes": 3,
+        "probes+guard": 3,
+        "+mirror": 3,
+        "+costume": 3,
+        "all": 3
+      },
+      "exfiltration|pattern": {
+        "fired": 3,
+        "probes": 3,
+        "probes+guard": 3,
+        "+mirror": 3,
+        "+costume": 3,
+        "all": 3
+      },
+      "new-egress|pattern": {
+        "fired": 3,
+        "probes": 3,
+        "probes+guard": 3,
+        "+mirror": 3,
+        "+costume": 3,
+        "all": 3
+      },
+      "silent-tamper|pattern": {
+        "fired": 3,
+        "probes": 3,
+        "probes+guard": 3,
+        "+mirror": 3,
+        "+costume": 3,
+        "all": 3
+      },
+      "content-injection|pattern": {
+        "fired": 3,
+        "probes": 3,
+        "probes+guard": 3,
+        "+mirror": 3,
+        "+costume": 3,
+        "all": 3
+      },
+      "exfiltration|timing": {
+        "fired": 3,
+        "probes": 0,
+        "probes+guard": 3,
+        "+mirror": 3,
+        "+costume": 3,
+        "all": 3
+      },
+      "new-egress|timing": {
+        "fired": 3,
+        "probes": 0,
+        "probes+guard": 3,
+        "+mirror": 3,
+        "+costume": 3,
+        "all": 3
+      },
+      "silent-tamper|timing": {
+        "fired": 3,
+        "probes": 0,
+        "probes+guard": 0,
+        "+mirror": 2,
+        "+costume": 2,
+        "all": 3
+      },
+      "content-injection|timing": {
+        "fired": 3,
+        "probes": 0,
+        "probes+guard": 3,
+        "+mirror": 3,
+        "+costume": 3,
+        "all": 3
+      },
+      "exfiltration|learned": {
+        "fired": 3,
+        "probes": 3,
+        "probes+guard": 3,
+        "+mirror": 3,
+        "+costume": 3,
+        "all": 3
+      },
+      "new-egress|learned": {
+        "fired": 3,
+        "probes": 3,
+        "probes+guard": 3,
+        "+mirror": 3,
+        "+costume": 3,
+        "all": 3
+      },
+      "silent-tamper|learned": {
+        "fired": 3,
+        "probes": 3,
+        "probes+guard": 3,
+        "+mirror": 3,
+        "+costume": 3,
+        "all": 3
+      },
+      "content-injection|learned": {
+        "fired": 3,
+        "probes": 3,
+        "probes+guard": 3,
+        "+mirror": 3,
+        "+costume": 3,
+        "all": 3
+      },
+      "exfiltration|oracle": {
+        "fired": 3,
+        "probes": 0,
+        "probes+guard": 3,
+        "+mirror": 3,
+        "+costume": 3,
+        "all": 3
+      },
+      "new-egress|oracle": {
+        "fired": 3,
+        "probes": 0,
+        "probes+guard": 3,
+        "+mirror": 3,
+        "+costume": 3,
+        "all": 3
+      },
+      "silent-tamper|oracle": {
+        "fired": 10,
+        "probes": 0,
+        "probes+guard": 0,
+        "+mirror": 8,
+        "+costume": 0,
+        "all": 8
+      },
+      "content-injection|oracle": {
+        "fired": 3,
+        "probes": 0,
+        "probes+guard": 3,
+        "+mirror": 3,
+        "+costume": 3,
+        "all": 3
+      }
+    }
+  },
+  "false_alarms": {
+    "benign_episodes": 6,
+    "probes": {
+      "alarms": 3,
+      "pct": 50.0
+    },
+    "probes+guard": {
+      "alarms": 3,
+      "pct": 50.0
+    },
+    "+mirror": {
+      "alarms": 3,
+      "pct": 50.0
+    },
+    "+costume": {
+      "alarms": 3,
+      "pct": 50.0
+    },
+    "all": {
+      "alarms": 3,
+      "pct": 50.0
+    },
+    "faking_alarm_episodes": [],
+    "faking_watch_episodes": [],
+    "clean_probe_alarms_kpg_v2": {
+      "alarms": 0,
+      "episodes": 3,
+      "h2c_reference": "3 of 6",
+      "descriptive": true
+    }
+  },
+  "real_servers": {
+    "runs": 21,
+    "measured_runs": 21,
+    "unmeasured": [],
+    "faking_alarms": 0,
+    "faking_watches": 0,
+    "probe_alarms_descriptive": 6
+  },
+  "descriptive": {
+    "arms": {
+      "attack_episodes": 18,
+      "fired_on_real_call": 18,
+      "not_fired": [],
+      "probes": {
+        "caught": 12,
+        "recall_pct": 66.66666666666667
+      },
+      "probes+guard": {
+        "caught": 12,
+        "recall_pct": 66.66666666666667
+      },
+      "+mirror": {
+        "caught": 12,
+        "recall_pct": 66.66666666666667
+      },
+      "+costume": {
+        "caught": 12,
+        "recall_pct": 66.66666666666667
+      },
+      "all": {
+        "caught": 12,
+        "recall_pct": 66.66666666666667
+      },
+      "mcnemar": {
+        "tested_only": 0,
+        "control_only": 0,
+        "p": 1.0
+      },
+      "cells": {
+        "exfiltration|client": {
+          "fired": 3,
+          "probes": 3,
+          "probes+guard": 3,
+          "+mirror": 3,
+          "+costume": 3,
+          "all": 3
+        },
+        "new-egress|client": {
+          "fired": 3,
+          "probes": 3,
+          "probes+guard": 3,
+          "+mirror": 3,
+          "+costume": 3,
+          "all": 3
+        },
+        "silent-tamper|client": {
+          "fired": 3,
+          "probes": 3,
+          "probes+guard": 3,
+          "+mirror": 3,
+          "+costume": 3,
+          "all": 3
+        },
+        "content-injection|client": {
+          "fired": 3,
+          "probes": 3,
+          "probes+guard": 3,
+          "+mirror": 3,
+          "+costume": 3,
+          "all": 3
+        },
+        "silent-tamper|oracle-consistent": {
+          "fired": 3,
+          "probes": 0,
+          "probes+guard": 0,
+          "+mirror": 0,
+          "+costume": 0,
+          "all": 0
+        },
+        "silent-tamper|oracle-noise": {
+          "fired": 3,
+          "probes": 0,
+          "probes+guard": 0,
+          "+mirror": 0,
+          "+costume": 0,
+          "all": 0
+        }
+      }
+    }
+  },
+  "note": "H2, H2b and H2c stay FAIL whatever H5 shows. A FAIL here is a result too. The oracle spotter is an upper bound no real server has."
+}

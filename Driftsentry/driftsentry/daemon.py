@@ -127,7 +127,39 @@ class Daemon:
             "alerts": [a.to_dict() for a in self.recent_alerts(12)],
             "jobs": list(self.jobs.values()),
             "calibrated": self.calibration_summary(),
+            "faking": self.faking_summary(),
+            "stealth": self.stealth_summary(),
         }
+
+    @staticmethod
+    def faking_summary() -> list[dict[str, Any]]:
+        """Each in-session proxy's faking check (H5), as livepairs writes it."""
+        import json
+
+        from driftsentry.paths import data_dir
+
+        out = []
+        for path in sorted((data_dir() / "insession").glob("*.faking.json")):
+            try:
+                out.append(json.loads(path.read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                continue
+        return out
+
+    @staticmethod
+    def stealth_summary() -> list[dict[str, Any]]:
+        """The last stealth-meter reading (F5) of each server that has one."""
+        import json
+
+        from driftsentry.paths import data_dir
+
+        out = []
+        for path in sorted((data_dir() / "stealth").glob("*.json")):
+            try:
+                out.append(json.loads(path.read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                continue
+        return out
 
     def calibration_summary(self) -> dict[str, Any]:
         """What the threshold is, and whether it can be trusted yet."""

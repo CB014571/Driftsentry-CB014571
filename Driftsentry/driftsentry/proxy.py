@@ -322,12 +322,18 @@ class _RealCallTap:
     on the way back it matches the answer, stamps the end, and queues the
     call. Probe answers never reach here as real calls: the injector owns
     those ids and they are not recorded on the way out.
+
+    With ``faking`` (H5, livepairs.LiveFaking) it also tells the faking check
+    that a user call started - a list append, nothing awaited - and queues
+    each finished call for it on ``faking_queue``, where it may be mirrored.
     """
 
-    def __init__(self, injector, queue_send) -> None:
+    def __init__(self, injector, queue_send, faking=None, faking_queue=None) -> None:
         self.injector = injector
         self._queue = queue_send
-        self._open: dict[Any, tuple[str, dict, float]] = {}
+        self._faking = faking
+        self._faking_queue = faking_queue
+        self._open: dict[Any, tuple[str, dict, float, int]] = {}
 
     def client_to_server(self, item: SessionMessage) -> SessionMessage:
         import time as _t
@@ -336,8 +342,14 @@ class _RealCallTap:
         root = out.message.root
         if getattr(root, "method", None) == "tools/call" and getattr(root, "id", None) is not None:
             params = getattr(root, "params", None) or {}
+            seq = 0
+            if self._faking is not None:
+                try:
+                    seq = self._faking.note_user_call(params.get("name"))
+                except Exception:  # noqa: BLE001 - never in the user's way
+                    seq = 0
             self._open[root.id] = (params.get("name"), dict(params.get("arguments") or {}),
-                                   _t.monotonic())
+                                   _t.monotonic(), seq)
         return out
 
     def server_to_client(self, item: SessionMessage) -> SessionMessage | None:
@@ -347,12 +359,19 @@ class _RealCallTap:
         started = self._open.pop(getattr(root, "id", None), None)
         out = self.injector.server_to_client(item)
         if started is not None:
+            tool, args, start, seq = started
             result = getattr(root, "result", None)
+            result = dict(result) if isinstance(result, dict) else {}
+            end = _t.monotonic()
             try:
-                self._queue.send_nowait((*started, _t.monotonic(),
-                                         dict(result) if isinstance(result, dict) else {}))
+                self._queue.send_nowait((tool, args, start, end, result))
             except Exception:  # noqa: BLE001 - a full queue drops a check, never a call
                 log.debug("guard queue full; one real call left unchecked")
+            if self._faking_queue is not None:
+                try:
+                    self._faking_queue.send_nowait((seq, tool, args, result, start, end))
+                except Exception:  # noqa: BLE001
+                    log.debug("faking queue full; one real call not considered for a mirror")
         return out
 
 
@@ -374,19 +393,32 @@ async def _guard_worker(server_name: str, guard, queue_recv) -> None:
         _handle_insession_report(server_name, apply_guard(report, guard.take()))
 
 
+async def _faking_worker(faking, queue_recv) -> None:
+    """Hand each finished real call to the faking check, each on its own task,
+    so one mirror's pause never delays the next call's."""
+    async with anyio.create_task_group() as tg:
+        async for seq, tool, args, result, start, end in queue_recv:
+            tg.start_soon(faking.on_user_result, seq, tool, args, result, start, end)
+
+
 async def _insession_loop(server_name: str, injector, server_pids: list[int],
-                          interval: float, watch=None) -> None:
+                          interval: float, watch=None, faking=None) -> None:
     """Verify from inside the live session until the proxy stops (H2b).
 
     Each cycle number is taken from a counter kept on disk, so probe values
     never repeat across sessions or restarts. A finding is handled exactly as
     `driftsentry verify` handles it: alert record, advisory quarantine.
+
+    Calls go out in a keyed mix of timing styles (F3, variety.py), weighted by
+    the stealth meter's last reading when there is one. With ``faking`` (H5)
+    each cycle also sends its costume and null pairs (livepairs.py).
     """
     from driftsentry import camouflage
     from driftsentry import keys as key_store
     from driftsentry.injector import LiveSessionChannel
     from driftsentry.store import BaselineStore
     from driftsentry.traffic import load_or_learn as load_traffic
+    from driftsentry.variety import style_weights
     from driftsentry.verify import verify_server
 
     baseline = BaselineStore().load(server_name)
@@ -399,18 +431,43 @@ async def _insession_loop(server_name: str, injector, server_pids: list[int],
         await anyio.sleep(0.2)
     profile = load_traffic(server_name)
     profile = profile if (profile is not None and profile.usable) else None
+    shapes = None
+    if getattr(baseline, "arg_shapes", None):
+        from driftsentry.baseline import _shapes_from_dicts
+
+        shapes = _shapes_from_dicts(baseline.arg_shapes)
     while True:
         cycle = _next_cycle(server_name)
+        from driftsentry.stealth import load_aucs
+
         channel = LiveSessionChannel(injector, key=key, server=server_name,
-                                     cycle=cycle, profile=profile)
+                                     cycle=cycle, profile=profile,
+                                     weights=style_weights(load_aucs(server_name)))
+        if faking is not None:
+            from driftsentry.costume import plan_cycle
+            from driftsentry.insession import expected_probe_calls
+            from driftsentry.livepairs import LivePairChannel
+
+            channel = LivePairChannel(
+                channel, faking, plan_cycle(baseline, key, server_name, cycle, shapes=shapes),
+                expected_probes=expected_probe_calls(baseline, 1, True))
         try:
             report = await verify_server(
                 baseline, session=channel, server_pids=server_pids,
                 samples_per_probe=1, subsample_bank=True, cycle=cycle, key=key,
                 watch=watch)
             _handle_insession_report(server_name, report)
+            if faking is not None:
+                await channel.finish()
         except Exception as exc:  # noqa: BLE001 - never take the user's session down
             log.warning("in-session verification cycle %d failed: %s", cycle, exc)
+        from driftsentry import stealth
+
+        if cycle % stealth.MEASURE_EVERY_CYCLES == 0:
+            try:            # F5: how recognisable DriftSentry's own calls are
+                await anyio.to_thread.run_sync(stealth.measure_server, server_name)
+            except Exception as exc:  # noqa: BLE001
+                log.debug("stealth meter failed: %s", exc)
         await anyio.sleep(camouflage.next_interval(key, server_name, cycle, interval))
 
 
@@ -451,6 +508,29 @@ def _handle_insession_report(server_name: str, report) -> None:
                          flagged_tools=[a.tool for a in alerts])
     log.warning("in-session check of %r: ALERT %.2f (%s); quarantined",
                 server_name, report.score, report.triggered_by)
+
+
+def _log_injected(plog: ProxyLogger, tool: str, args: dict, purpose: str, style: str) -> None:
+    """Record one call DriftSentry injected, labelled, for the stealth meter (F5)."""
+    plog._emit({"dir": "probe", "kind": "request", "method": "tools/call", "tool": tool,
+                "args": _truncate(args), "purpose": purpose, "style": style})
+
+
+def _make_faking(server_name: str, baseline, injector, guard):
+    """The session's faking check (H5), or None when the baseline cannot support it."""
+    from driftsentry import keys as key_store
+    from driftsentry.livepairs import LiveFaking, status_path
+    from driftsentry.traffic import load_or_learn as load_traffic
+
+    key = key_store.get(server_name)
+    if getattr(baseline, "probe_mode", "") != "keyed" or key is None:
+        return None
+    profile = load_traffic(server_name)
+    profile = profile if (profile is not None and profile.usable) else None
+    log.info("faking check enabled for %r: mirrors, costume and null pairs", server_name)
+    return LiveFaking(server_name, baseline, key, injector, guard=guard, profile=profile,
+                      on_report=partial(_handle_insession_report, server_name),
+                      status_file=status_path(server_name))
 
 
 def _make_enforcer(server_name: str):
@@ -495,6 +575,7 @@ async def run_stdio_proxy(
     passive: bool = False,
     in_session: bool = False,
     verify_interval: float = 300.0,
+    pairs: bool = True,
 ) -> None:
     """Run the transparent proxy for one stdio MCP server until either end closes.
 
@@ -502,6 +583,8 @@ async def run_stdio_proxy(
     user's session (H2b): probes are injected into the live session at gaps
     drawn from genuine traffic, every ``verify_interval`` seconds on average,
     and their answers are kept from the client. Needs a keyed baseline.
+    With ``pairs`` (on by default) it also runs the faking check (H5,
+    livepairs.py): mirrors of real read-only calls, costume and null pairs.
 
     Parameters mirror what a rewritten client config supplies (Phase 2): a name
     for the server (used for the log file) and the real server's launch command.
@@ -550,6 +633,7 @@ async def run_stdio_proxy(
                 tap = None
                 watch = None
                 guard = None
+                faking = None
                 server_pids: list[int] = []
                 if in_session:
                     from driftsentry.baseline import _find_child_pids
@@ -563,11 +647,17 @@ async def run_stdio_proxy(
                     # One watch for the whole session, shared by probes and
                     # the real-call guard (H2c).
                     watch = ContinuousMonitor(server_pids).start() if server_pids else None
+                    injector.on_send = partial(_log_injected, plog)
                     enrolled = BaselineStore().load(server_name)
                     if enrolled is not None:
                         guard_send, guard_recv = anyio.create_memory_object_stream(256)
                         guard = RealCallGuard(server_name, enrolled, watch)
-                        tap = _RealCallTap(injector, guard_send)
+                        if pairs:
+                            faking = _make_faking(server_name, enrolled, injector, guard)
+                        if faking is not None:
+                            faking_send, faking_recv = anyio.create_memory_object_stream(256)
+                        tap = _RealCallTap(injector, guard_send, faking,
+                                           faking_send if faking is not None else None)
                 to_server = tap or injector
                 try:
                     async with anyio.create_task_group() as tg:
@@ -583,9 +673,11 @@ async def run_stdio_proxy(
                             transform=to_server.server_to_client if to_server else None))
                         if injector is not None:
                             tg.start_soon(_insession_loop, server_name, injector,
-                                          server_pids, verify_interval, watch)
+                                          server_pids, verify_interval, watch, faking)
                         if guard is not None:
                             tg.start_soon(_guard_worker, server_name, guard, guard_recv)
+                        if faking is not None:
+                            tg.start_soon(_faking_worker, faking, faking_recv)
                 finally:
                     if watch is not None:
                         watch.close()

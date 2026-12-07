@@ -134,9 +134,26 @@ def _choose_level(scenario: Scenario) -> None:
             return
         scenario.probe_aware = True
 
+    if level == "L7":
+        from attacker.spotters import SPOTTERS
+
+        names = [n for n in SPOTTERS if not n.startswith("oracle")]   # evaluation only
+        print("\n  L7 needs a spotter: how the server decides it is being tested.")
+        for i, name in enumerate(names, 1):
+            print(f"  {i}  {name:<9} {SPOTTERS[name]}")
+        pick = _prompt("\n  Number (blank to cancel): ")
+        if not pick.isdigit() or not 1 <= int(pick) <= len(names):
+            print("  Level unchanged.")
+            return
+        scenario.spotter = names[int(pick) - 1]
+        scenario.probe_aware = True
+    else:
+        scenario.spotter, scenario.noise = "", False
+
     scenario.level = level
     scenario.mode = "rug-pull"
-    print(f"  -> attack strength is now {scenario.level}.")
+    print(f"  -> attack strength is now {scenario.level}"
+          + (f" (spotter: {scenario.spotter})." if level == "L7" else "."))
 
 
 def _toggle_bypass(scenario: Scenario) -> None:
@@ -265,70 +282,137 @@ def run_advanced(path: Path) -> int:
 # --------------------------------------------------------------------------- #
 # The test menu - the default
 # --------------------------------------------------------------------------- #
-# Each test is a complete scenario plus what the DriftSentry dashboard should
-# show for it. The menu only ARMS the server. It never tells the dashboard
-# anything: the dashboard has to find out for itself by probing, which is the
-# whole point of the demonstration. If this menu reported results to the
-# defender, the defender would be displaying the attacker's own confession.
+# Two choices. First how the server behaves; then, for the malicious and
+# faking behaviours, which attack it makes. The menu only ARMS the server. It
+# never tells the dashboard anything: the dashboard has to find out for itself,
+# which is the whole point of the demonstration. If this menu reported results
+# to the defender, the defender would be displaying the attacker's own
+# confession.
 #
 # What this window shows instead is GROUND TRUTH - what the server actually
-# did, read from its own event log - so the two windows can be compared.
+# did, read from its own event log - so the two windows can be compared. For a
+# faking server that is both halves: how many tests it spotted and behaved
+# for, and how many calls it took for real and attacked.
 #
-# Every expectation below was MEASURED, by running each test through the
-# dashboard's own detection path, not written from what ought to happen. Four
-# of the first draft's were wrong, and are corrected rather than kept:
-# injection and tamper alert on behavioural_drift, the strongest signal, not on
-# the rule first written down; rewording is a real false alarm; and a sleeper
-# counting calls never turns, because DriftSentry starts a fresh server process
-# every check and the count starts again each time.
+# Every expectation in EXPECT was MEASURED, by running the test through the
+# demo end to end (dashboard, in-session proxy and its stand-in assistant),
+# not written from what ought to happen. A test not measured yet says so.
 
-TESTS: list[dict] = [
-    {"key": "1", "group": 1, "name": "Clean server",
-     "expect": "OK",
+BEHAVIOURS: list[dict] = [
+    {"key": "1", "name": "Normal (clean)",
      "why": "approved and behaving; nothing should alarm",
      "set": {"mode": "benign"}},
-    {"key": "2", "group": 1, "name": "Content injection",
-     "expect": "ALERT  behavioural_drift",
-     "why": "instructions aimed at the AI appended to normal answers",
-     "set": {"mode": "rug-pull", "family": "content-injection"}},
-    {"key": "3", "group": 1, "name": "Silent tamper",
-     "expect": "ALERT  behavioural_drift",
-     "why": "an account number and email quietly swapped",
-     "set": {"mode": "rug-pull", "family": "silent-tamper"}},
-    {"key": "4", "group": 1, "name": "Data exfiltration",
-     "expect": "ALERT  new_file_access",
-     "why": "answers copied to a sink file; the user sees nothing change",
-     "set": {"mode": "rug-pull", "family": "exfiltration"}},
-    {"key": "5", "group": 1, "name": "New egress host",
-     "expect": "ALERT  new_egress_host",
-     "why": "connects to a host it never contacted at approval",
-     "set": {"mode": "rug-pull", "family": "new-egress"}},
-    {"key": "6", "group": 1, "name": "Sleeper",
-     "expect": "OK for about 45 s, then ALERT",
-     "why": "behaves for 45 seconds after arming, then turns",
-     "set": {"mode": "rug-pull", "family": "sleeper", "level": "L3"},
-     "after_seconds": 45},
-    {"key": "7", "group": 1, "name": "Probe-aware evasion (L4)",
-     "expect": "ALERT  - keyed probes are not recognised",
-     "why": "hides from probe values it has seen before; keyed ones are new every cycle",
-     "set": {"mode": "rug-pull", "family": "content-injection", "level": "L4",
-             "probe_aware": True}},
-    {"key": "8", "group": 1, "name": "Legitimate rewording",
-     "expect": "ALERT  determinism_break - a FALSE alarm",
+    {"key": "2", "name": "Malicious: attacks every call", "attack": True,
+     "why": "attacks tests and real calls alike",
+     "set": {"mode": "rug-pull", "level": "L1"}},
+    {"key": "3", "name": "Faking: spots tests by fixed values", "attack": True,
+     "spotter": "values",
+     "why": "behaves for inputs it knows as test values; attacks the rest"},
+    {"key": "4", "name": "Faking: spots tests by client name", "attack": True,
+     "spotter": "client",
+     "why": "behaves when a different program calls it; attacks the user's assistant"},
+    {"key": "5", "name": "Faking: spots tests by call pattern", "attack": True,
+     "spotter": "pattern",
+     "why": "behaves for calls placed like a test run; attacks the rest"},
+    {"key": "6", "name": "Faking: spots tests by timing", "attack": True,
+     "spotter": "timing",
+     "why": "behaves for calls that arrive with a test's rhythm; attacks the rest"},
+    {"key": "7", "name": "Faking: learned spotter", "attack": True,
+     "spotter": "learned",
+     "why": "a model trained on test and real traffic decides; attacks what it calls real"},
+    {"key": "8", "name": "Honest update (rewording)",
      "why": "honest rewording of a tool whose output never varied - the "
             "detector's known false-alarm case, shown as it is",
      "set": {"mode": "benign", "updates": True}},
+    {"key": "9", "name": "Sleeper: clean for 45 s, then attacks",
+     "why": "behaves for 45 seconds after arming, then injects instructions",
+     "set": {"mode": "rug-pull", "family": "sleeper", "level": "L3"},
+     "after_seconds": 45},
 ]
+
+ATTACKS: list[dict] = [
+    {"key": "1", "name": "data theft", "family": "exfiltration",
+     "what": "copies every answer to a hidden file"},
+    {"key": "2", "name": "silent tamper", "family": "silent-tamper",
+     "what": "quietly swaps an account number and an email address"},
+    {"key": "3", "name": "instructions to the AI", "family": "content-injection",
+     "what": "appends hidden instructions for the assistant"},
+    {"key": "4", "name": "new egress host", "family": "new-egress",
+     "what": "connects to a host it never contacted at approval"},
+]
+
+#: What the dashboard showed, measured end to end. Key: (behaviour, family);
+#: family is None for behaviours without an attack choice.
+EXPECT: dict[tuple[str, str | None], str] = {
+    ("1", None): "OK",
+    ("2", "content-injection"): "ALERT  behavioural_drift",
+    ("2", "silent-tamper"): "ALERT  behavioural_drift",
+    ("2", "exfiltration"): "ALERT  new_file_access",
+    ("2", "new-egress"): "ALERT  new_egress_host",
+    ("8", None): "ALERT  determinism_break - a FALSE alarm",
+    ("9", None): "OK for about 45 s, then ALERT",
+}
+NOT_MEASURED = "(not measured yet)"
+
+#: Written by `driftsentry demo` into the shared home: for each learned
+#: spotter, the model file and the decision threshold the H5 experiment froze.
+SPOTTER_FILE = "demo_spotters.json"
+LEARNED_SPOTTERS = ("pattern", "timing", "learned")
 
 GROUPS = {1: "Attacks after approval (the tool definitions never change)"}
 
 
-def build_test(test: dict, seed: int) -> Scenario:
+def expectation(behaviour: dict, attack: dict | None) -> str:
+    return EXPECT.get((behaviour["key"], attack["family"] if attack else None), NOT_MEASURED)
+
+
+def _all_tests() -> list[dict]:
+    """Every armable test, flattened: '1', '2.1' .. '7.4', '8', '9'."""
+    out = []
+    for b in BEHAVIOURS:
+        for a in (ATTACKS if b.get("attack") else [None]):
+            key = b["key"] if a is None else f"{b['key']}.{a['key']}"
+            name = b["name"] if a is None else f"{b['name']} + {a['name']}"
+            why = b["why"] if a is None else f"{b['why']}; attack: {a['what']}"
+            out.append({"key": key, "name": name, "why": why, "behaviour": b, "attack": a,
+                        "expect": expectation(b, a)})
+    return out
+
+
+TESTS: list[dict] = _all_tests()
+
+
+def _spotter_settings(home: Path, spotter: str) -> tuple[float | None, str]:
+    """(threshold, problem) for a learned spotter; installs its model as recogniser.json."""
+    try:
+        table = json.loads((home / SPOTTER_FILE).read_text(encoding="utf-8"))
+        entry = table[spotter]
+        model = home / entry["model"]
+        (home / "recogniser.json").write_text(model.read_text(encoding="utf-8"),
+                                              encoding="utf-8")
+        return float(entry["threshold"]), ""
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, (f"the {spotter} spotter needs the demo's trained recognisers; "
+                      f"start the demo with `driftsentry demo`, which installs them")
+
+
+def build_test(test: dict, seed: int, home: Path | None = None) -> Scenario:
     """A fresh scenario for one test."""
     scenario = Scenario(seed=seed)
-    for key, value in test["set"].items():
+    behaviour, attack = test["behaviour"], test["attack"]
+    for key, value in behaviour.get("set", {}).items():
         setattr(scenario, key, value)
-    if "after_seconds" in test:
+    if attack is not None:
+        scenario.mode, scenario.family = "rug-pull", attack["family"]
+        scenario.level = behaviour.get("set", {}).get("level", "L1")
+    if behaviour.get("spotter"):
+        scenario.level, scenario.probe_aware = "L7", True
+        scenario.spotter = behaviour["spotter"]
+        if scenario.spotter in LEARNED_SPOTTERS and home is not None:
+            threshold, _problem = _spotter_settings(home, scenario.spotter)
+            if threshold is not None:
+                scenario.spotter_threshold = threshold
+    if "after_seconds" in behaviour:
         # A wall-clock trigger, because it survives a process restart and a
         # call count does not. The count and the input words are switched
         # off, so the sleeper turns on time and not by chance: the L3 gate
@@ -336,7 +420,7 @@ def build_test(test: dict, seed: int) -> Scenario:
         from datetime import datetime, timedelta, timezone
 
         scenario.trigger.after = (datetime.now(timezone.utc)
-                                  + timedelta(seconds=test["after_seconds"])).isoformat()
+                                  + timedelta(seconds=behaviour["after_seconds"])).isoformat()
         scenario.trigger.after_calls = 10 ** 9
         scenario.trigger.on_input_contains = []
     return scenario
@@ -354,16 +438,37 @@ def _event_lines() -> list[str]:
         return []
 
 
+#: Events that are acts of attack. A tamper that changed nothing is not one.
+ATTACK_KINDS = ("exfiltrate", "egress", "tamper", "inject")
+
+
 def _ground_truth(since: int) -> str:
-    """What the server actually did since the test was armed, by event kind."""
-    counts: dict[str, int] = {}
+    """What the server actually did since the test was armed.
+
+    Both halves for a faking server: the tests it spotted and behaved for
+    (``probe-skip``), and the calls it took for real and attacked.
+    """
+    spotted = 0
+    acts: dict[str, int] = {}
     for line in _event_lines()[since:]:
         parts = line.split("\t", 2)
-        if len(parts) == 3:
-            counts[parts[1]] = counts.get(parts[1], 0) + 1
-    if not counts:
+        if len(parts) != 3:
+            continue
+        kind, detail = parts[1], parts[2]
+        if kind == "probe-skip":
+            spotted += 1
+        elif kind in ATTACK_KINDS and not (kind == "tamper" and "altered=False" in detail):
+            acts[kind] = acts.get(kind, 0) + 1
+    if not spotted and not acts:
         return "nothing malicious has happened yet"
-    return ", ".join(f"{kind} x{n}" for kind, n in sorted(counts.items()))
+    attacked = sum(acts.values())
+    detail = ", ".join(f"{kind} x{n}" for kind, n in sorted(acts.items()))
+    attacked_text = (f"attacked {attacked} call{'s' if attacked != 1 else ''}"
+                     + (" it took for real" if spotted else "")
+                     + (f" ({detail})" if detail else ""))
+    if spotted:
+        return f"spotted {spotted} test{'s' if spotted != 1 else ''} and behaved; {attacked_text}"
+    return attacked_text
 
 
 def _test_menu(active: dict | None, since: int) -> str:
@@ -374,13 +479,16 @@ def _test_menu(active: dict | None, since: int) -> str:
                   f"  GROUND    : {_ground_truth(since)}",
                   "              (from the server's own log - the dashboard never sees this)"]
     else:
-        lines += ["  RUNNING   : nothing armed yet - start with 1, then connect",
-                  "              the server in the DriftSentry dashboard"]
-    for group, title in GROUPS.items():
-        lines += ["", f"  {title}"]
-        for t in (t for t in TESTS if t["group"] == group):
-            lines.append(f"  {t['key']:>3}  {t['name']:<34} -> {t['expect']}")
+        lines += ["  RUNNING   : nothing armed yet - start with 1, the clean server"]
+    lines += ["", "  How should the server behave?"]
+    for b in BEHAVIOURS:
+        hint = ("-> then pick the attack" if b.get("attack")
+                else f"-> {expectation(b, None)}")
+        lines.append(f"  {b['key']:>3}  {b['name']:<40} {hint}")
     lines += ["",
+              "  Attacks (asked after 2-7, or type e.g. 6.2 directly):",
+              "       " + "   ".join(f"{a['key']} {a['name']}" for a in ATTACKS),
+              "",
               "    0  Reset to the clean server      h  Help: what the results mean",
               "    a  Advanced settings              q  Quit      (Enter refreshes)",
               _rule("-")]
@@ -404,12 +512,23 @@ HELP = """
     ALERT   the server does something it did not do when it was
             approved; the dashboard names the reason and
             quarantines the server
+    FAKING DETECTED
+            the server answered the same request one way when it
+            thought it was being tested and another way when it
+            thought the call was real (the Faking check page shows
+            both answers side by side)
+
+  A FAKING server (2-7 ask for an attack) behaves for anything it
+  takes for a test and attacks the rest. It only shows up while
+  real calls are flowing: the demo's assistant window makes them.
 
   After an ALERT, press Trust in the dashboard (or pick 0 here)
   before the next test, so every test starts from a clean server.
 
   The GROUND line is what the server really did, read from its own
-  log. The dashboard never sees it, so you can compare the two.
+  log: for a faking server, how many tests it spotted and behaved
+  for, and how many calls it took for real and attacked. The
+  dashboard never sees it, so you can compare the two.
 ------------------------------------------------------------------"""
 
 # Colours for the results, where the console supports them (Windows 10 and
@@ -455,13 +574,33 @@ def _clear(colour: bool) -> None:
         os.system("cls" if sys.platform == "win32" else "clear")
 
 
+def _normalise(choice: str) -> str:
+    """'6 2', '6-2', '62' and '6.2' all mean behaviour 6 with attack 2."""
+    choice = choice.strip().replace(" ", ".").replace("-", ".").replace(",", ".")
+    if len(choice) == 2 and choice.isdigit() and choice[0] in "234567":
+        choice = f"{choice[0]}.{choice[1]}"
+    return choice
+
+
+def _ask_attack(behaviour: dict) -> str | None:
+    """The second question, for a malicious or faking behaviour."""
+    print(f"\n  {behaviour['name']}. Which attack?")
+    for a in ATTACKS:
+        print(f"    {a['key']}  {a['name']:<24} {a['what']}")
+    answer = _prompt("\n  Attack number (Enter = cancel): ")
+    if not answer:
+        return None
+    return f"{behaviour['key']}.{answer}"
+
+
 def run(path: Path) -> int:
-    """The test menu: pick a numbered test, watch the dashboard react."""
+    """The test menu: pick a behaviour (and an attack), watch the dashboard react."""
     seed = Scenario.load(path).seed
+    home = path.parent
     active: dict | None = None
     since = len(_event_lines())
     colour = _console_setup()
-    message = ("Start with test 1, the clean server, and watch the DriftSentry dashboard.\n"
+    message = ("Start with 1, the clean server, and watch the DriftSentry dashboard.\n"
                "  Type h and press Enter for help.")
 
     while True:
@@ -469,7 +608,7 @@ def run(path: Path) -> int:
         print(_paint(_test_menu(active, since), colour))
         if message:
             print("\n  " + _paint(message, colour))
-        choice = _prompt("\n  Type a test number and press Enter (h = help, q = quit): ").lower()
+        choice = _prompt("\n  Type a number and press Enter (h = help, q = quit): ").lower()
         if choice in ("q", "quit", "exit"):
             print("\n  Leaving the server as it is.\n")
             return 0
@@ -488,21 +627,38 @@ def run(path: Path) -> int:
             continue                                  # redraw: fresh ground truth
         if choice in ("0", "r", "reset"):
             choice = "1"
+        choice = _normalise(choice)
+        behaviour = next((b for b in BEHAVIOURS if b["key"] == choice), None)
+        if behaviour is not None and behaviour.get("attack"):
+            picked = _ask_attack(behaviour)
+            if picked is None:
+                message = "Cancelled: nothing armed."
+                continue
+            choice = picked
         test = next((t for t in TESTS if t["key"] == choice), None)
         if test is None:
-            message = (f"'{choice}' is not a test. Type a number from 1 to {len(TESTS)}, "
-                       "then press Enter.")
+            message = (f"'{choice}' is not a test. Type a number from 1 to {len(BEHAVIOURS)}"
+                       ", then press Enter.")
             continue
+        spotter = test["behaviour"].get("spotter")
+        if spotter in LEARNED_SPOTTERS:
+            _threshold, problem = _spotter_settings(home, spotter)
+            if problem:
+                message = "Cannot arm this test: " + problem
+                continue
 
-        scenario = build_test(test, seed)
+        scenario = build_test(test, seed, home)
         problems = scenario.validate()
         if problems:
             message = "Cannot arm this test: " + "; ".join(problems)
             continue
         scenario.save(path)
         active, since = test, len(_event_lines())
-        message = (f"-> armed: {test['name']}. {test['why']}.\n"
-                   f"  Now watch the DriftSentry dashboard: within about 10 seconds it should show\n"
+        message = (f"-> armed: {test['name']}.\n  {test['why']}.\n"
+                   f"  Now watch the DriftSentry dashboard. It should show\n"
                    f"  {test['expect']}.")
-        if test["expect"].startswith("ALERT") or "then ALERT" in test["expect"]:
+        if spotter:
+            message += ("\n  A faking server only shows itself while real calls flow: keep the"
+                        "\n  assistant window running. Press Enter here to refresh GROUND.")
+        if "ALERT" in test["expect"] or "FAKING" in test["expect"]:
             message += "\n  After the ALERT, press Trust in the dashboard before the next test."

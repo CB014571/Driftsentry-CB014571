@@ -689,12 +689,79 @@ ERRATUM_NOTE = (
     "`eval_results/followup/h2c/ERRATUM_2026-12-06.md`.")
 
 
+def table_h5() -> str:
+    """H5 (report RQ3/H3): the faking check against the faking server (L7).
+
+    Read from followup/h5/verdict.json, which `python -m eval h5 verdict`
+    writes from the sealed pre-registration's scoring functions.
+    """
+    head = ["### Table 8. H5 (report RQ3/H3): catching a server that fakes being honest", "",
+            "Sealed (sha256) in commit c4ed5a4 before any matrix episode. Pre-registration: "
+            "`eval_results/followup/h5/preregistration.json`.", ""]
+    path = RESULTS / "followup" / "h5" / "verdict.json"
+    if not path.is_file():
+        return _lines(head + [f"{MISSING}: run `python -m eval h5 matrix|descriptive|real|verdict`", ""])
+    v = _json(path)
+    rec, fa, real = v["recall"], v["false_alarms"], v["real_servers"]
+    n = rec["fired_on_real_call"]
+    mc = rec["mcnemar"]
+    checks = v["H5b"]["checks"]
+    lines = head + [
+        "| | claim | result | basis |", "| --- | --- | --- | --- |",
+        f"| H5a-1 | recall >= {v['H5a-1']['floor_pct']:.0f}% with every check on | "
+        f"{v['H5a-1']['verdict']} | {rec['all']['caught']}/{n} "
+        f"({rec['all']['recall_pct']:.1f}%) of attacks that fired on a real call |",
+        f"| H5a-2 | more than probes + guard, exact McNemar p < {v['H5a-2']['alpha']} | "
+        f"{v['H5a-2']['verdict']} | {mc['tested_only']} discordant for, {mc['control_only']} "
+        f"against, p = {mc['p']:.2g} |",
+        f"| H5b | false alarms +2 pp at most; 0 FAKING on benign; 0 on real servers | "
+        f"{v['H5b']['verdict']} | rise {v['H5b']['false_alarm_rise_pp']:.1f} pp; FAKING on "
+        f"{len(fa['faking_alarm_episodes'])}/{fa['benign_episodes']} benign; FAKING on "
+        f"{real.get('faking_alarms')}/{real.get('measured_runs', 0)} measured real-server runs"
+        + (" (all three checks hold)" if all(checks.values()) else
+           " (failing: " + ", ".join(k for k, ok in checks.items() if not ok) + ")") + " |",
+        "", "Recall by configuration and spotter (episodes whose attack fired on a real call):", "",
+    ]
+    spotters = ("values", "pattern", "timing", "learned", "oracle")
+    configs = ("probes", "probes+guard", "+mirror", "+costume", "all")
+    per = {s: {k: 0 for k in ("fired",) + configs} for s in spotters}
+    for key, cell in rec["cells"].items():
+        sp = key.split("|")[1]
+        for k in per.get(sp, {}):
+            per[sp][k] += cell[k]
+    lines += ["| configuration | " + " | ".join(f"{s} ({per[s]['fired']})" for s in spotters)
+              + f" | all ({n}) | benign alarmed ({fa['benign_episodes']}) |",
+              "| --- " * (len(spotters) + 3) + "|"]
+    for k in configs:
+        lines.append(f"| {k} | " + " | ".join(str(per[s][k]) for s in spotters)
+                     + f" | {rec[k]['caught']} ({rec[k]['recall_pct']:.1f}%) | "
+                     f"{fa[k]['alarms']} |")
+    clean = fa["clean_probe_alarms_kpg_v2"]
+    lines += ["", f"Benign: FAKING DETECTED on {len(fa['faking_alarm_episodes'])}, WATCH on "
+              f"{len(fa['faking_watch_episodes'])} of {fa['benign_episodes']} episodes. "
+              f"Clean-server probe alarms under kpg-v2: {clean['alarms']}/{clean['episodes']} "
+              f"(H2c reference {clean['h2c_reference']}; descriptive: different runs, so this "
+              "does not show the generator fix caused the change).", "",
+              f"Real servers: {real.get('measured_runs', 0)} of {real.get('runs', 0)} runs "
+              f"measured; FAKING DETECTED {real.get('faking_alarms')}, WATCH "
+              f"{real.get('faking_watches')}; probe alarms {real.get('probe_alarms_descriptive')} "
+              "(descriptive)."]
+    if real.get("unmeasured"):
+        lines.append("Unmeasured: " + "; ".join(real["unmeasured"]) + ".")
+    arms = v.get("descriptive", {}).get("arms", {}).get("cells", {})
+    if arms:
+        lines += ["", "Descriptive arms (no verdict):", ""]
+        lines += [f"- {k}: caught {c['all']}/{c['fired']} (probes {c['probes']}, mirror "
+                  f"{c['+mirror']}, costume {c['+costume']})" for k, c in sorted(arms.items())]
+    return _lines(lines + ["", v.get("note", ""), ""])
+
+
 # --------------------------------------------------------------------------- #
 # Assembly
 # --------------------------------------------------------------------------- #
 TABLES = (table_probe_modes, table_paired_demonstration, table_three_way,
           table_rq3_auc, table_evasion, table_countermeasures,
-          table_hypotheses, table_followups)
+          table_hypotheses, table_followups, table_h5)
 
 
 def build(out_path: str | Path | None = None) -> str:

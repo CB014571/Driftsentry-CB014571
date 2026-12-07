@@ -1,0 +1,54 @@
+{
+  "what": "F5 stealth meter vs the evaluator (rq3_distinguish) on the H2c collection",
+  "measured_at": "2026-12-06T12:00:51.147394+00:00",
+  "calls": {
+    "genuine": 691,
+    "probe": 540
+  },
+  "sessions": 60,
+  "comparison": {
+    "overall": {
+      "meter": 0.867,
+      "evaluator": 0.7815458005038323,
+      "evaluator_95ci": [
+        0.7528761150265552,
+        0.8096232913068006
+      ],
+      "meter_inside_evaluator_ci": false
+    },
+    "timing": {
+      "meter": 0.678,
+      "evaluator_family": "timing",
+      "evaluator": 0.746467813689232,
+      "evaluator_95ci": [
+        0.7183825175294043,
+        0.7773845891366964
+      ],
+      "meter_inside_evaluator_ci": false
+    },
+    "position": {
+      "meter": 0.489,
+      "evaluator_family": "session",
+      "evaluator": 0.5408291793964731,
+      "evaluator_95ci": [
+        0.5139557160932375,
+        0.5685984214120816
+      ],
+      "meter_inside_evaluator_ci": false
+    },
+    "arguments": {
+      "meter": 0.694,
+      "evaluator_family": "argument",
+      "evaluator": 0.6577022029265155,
+      "evaluator_95ci": [
+        0.6294204425942561,
+        0.687031478146565
+      ],
+      "meter_inside_evaluator_ci": false
+    }
+  },
+  "meter_extra_families": {
+    "repeat": 0.565,
+    "tool": 0.756
+  }
+}

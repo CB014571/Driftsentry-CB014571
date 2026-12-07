@@ -23,6 +23,12 @@ Probes are not learned as genuine traffic
     Injected exchanges are logged under their own direction, so
     traffic.learn() - which reads only client-to-server requests - never
     mistakes a probe for something the user did.
+
+Every injected call is labelled (H5 and F5)
+    ``on_send`` is told the tool, arguments, purpose (probe, mirror, costume,
+    null) and timing style of each injected tools/call. The proxy writes it
+    to the exchange log under ``dir: probe``, which is what the stealth meter
+    (stealth.py) learns from: DriftSentry knows which calls were its own.
 """
 from __future__ import annotations
 
@@ -59,6 +65,13 @@ class ProbeInjector:
         self.last_call: float | None = None           # any tools/call, either side
         self.client_calls = 0
         self.initialized = False
+        #: Called with (tool, args, purpose, style) before each injected
+        #: tools/call; the proxy logs it. Never allowed to fail a call.
+        self.on_send: Any = None
+        #: When the last answer to the USER's client went back, and an event
+        #: set each time one does (F3: piggybacked timing waits on it).
+        self.last_user_end: float | None = None
+        self._user_end = anyio.Event()
 
     # -- the two pumps call these ------------------------------------------
     def client_to_server(self, item: SessionMessage) -> SessionMessage:
@@ -95,6 +108,9 @@ class ProbeInjector:
                 self._from_client_id.pop(client_id, None)
                 if isinstance(root, JSONRPCResponse) and not self.initialized:
                     self.initialized = True
+                self.last_user_end = time.monotonic()
+                event, self._user_end = self._user_end, anyio.Event()
+                event.set()
                 return SessionMessage(JSONRPCMessage(root.model_copy(update={"id": client_id})),
                                       metadata=item.metadata)
         return item
@@ -104,8 +120,23 @@ class ProbeInjector:
         return isinstance(root, (JSONRPCResponse, JSONRPCError)) and root.id in self._pending
 
     # -- verification calls these -------------------------------------------
+    async def wait_user_exchange(self, timeout: float) -> bool:
+        """Wait until an answer next goes back to the user's client. True if one did."""
+        event = self._user_end
+        with anyio.move_on_after(max(0.0, timeout)):
+            await event.wait()
+            return True
+        return False
+
     async def request(self, method: str, params: dict[str, Any],
-                      timeout: float = PROBE_TIMEOUT_S) -> dict[str, Any]:
+                      timeout: float = PROBE_TIMEOUT_S, *, purpose: str = "probe",
+                      style: str = "paced") -> dict[str, Any]:
+        if method == "tools/call" and self.on_send is not None:
+            try:
+                self.on_send(params.get("name"), dict(params.get("arguments") or {}),
+                             purpose, style)
+            except Exception as exc:  # noqa: BLE001 - logging must never stop a call
+                log.debug("on_send failed: %s", exc)
         proxy_id = self._take_id()
         slot = [anyio.Event(), None]
         self._pending[proxy_id] = slot
@@ -123,9 +154,18 @@ class ProbeInjector:
             raise InjectedError(f"{root.error.code}: {root.error.message}")
         return dict(root.result or {})
 
-    async def call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> Any:
-        result = await self.request("tools/call", {"name": name, "arguments": arguments or {}})
-        self.last_call = time.monotonic()        # gaps are measured from the end
+    async def call_raw(self, name: str, arguments: dict[str, Any] | None = None, *,
+                       purpose: str = "probe", style: str = "paced") -> dict[str, Any]:
+        """An injected tools/call; the answer as the server sent it (a dict)."""
+        try:
+            return await self.request("tools/call", {"name": name, "arguments": arguments or {}},
+                                      purpose=purpose, style=style)
+        finally:
+            self.last_call = time.monotonic()    # gaps are measured from the end
+
+    async def call_tool(self, name: str, arguments: dict[str, Any] | None = None, *,
+                        purpose: str = "probe", style: str = "paced") -> Any:
+        result = await self.call_raw(name, arguments, purpose=purpose, style=style)
         return types.CallToolResult.model_validate(result)
 
     async def list_tools(self) -> Any:
@@ -142,17 +182,26 @@ class LiveSessionChannel:
 
     Unlike the evaluation's InSessionChannel there is no queue of genuine
     calls to interleave: the user makes them, in real time. Before each probe
-    this waits until a gap drawn from genuine traffic has passed since the
-    last call (or, before any call, a startup delay drawn the same way), so a
-    probe lands where a user's call could have.
+    this waits until a gap has passed since the last call (or, before any
+    call, a startup delay drawn from genuine traffic), so a probe lands where
+    a user's call could have.
+
+    F3 (variety.py): with ``weights`` each call draws a keyed timing style -
+    paced (a gap from the user's own gaps), burst (a short pause) or
+    piggyback (just after an answer goes back to the user). Without weights
+    every call is paced, as in H2b and H2c.
     """
 
     def __init__(self, injector: ProbeInjector, *, key: bytes, server: str,
-                 cycle: int, profile: Any = None, max_wait_s: float = 30.0) -> None:
+                 cycle: int, profile: Any = None, max_wait_s: float = 30.0,
+                 weights: dict[str, float] | None = None) -> None:
         self.injector = injector
         self.key, self.server, self.cycle, self.profile = key, server, cycle, profile
         self.max_wait_s = max_wait_s
+        self.weights = weights
         self._index = 0
+        self._style = "paced"
+        self.styles: list[str] = []          # the style each call went out in
 
     async def list_tools(self) -> Any:
         return await self.injector.list_tools()
@@ -161,19 +210,40 @@ class LiveSessionChannel:
         """Nothing to send first: the user makes their own calls, live."""
 
     async def pace_probe(self, tool: str) -> None:
+        self._style = await self.pace(self._index)
+
+    async def pace(self, index: int) -> str:
+        """Wait out one call's timing style; return the style it went out in."""
         from driftsentry.camouflage import gap_from_profile, startup_from_profile
+        from driftsentry.variety import choose_style, short_gap
 
         if self.injector.last_call is None:
             wanted = startup_from_profile(self.key, self.server, self.cycle, self.profile)
-            since = self.injector.opened
-        else:
-            wanted = gap_from_profile(self.key, self.server, self.cycle, self._index,
-                                      self.profile)
-            since = self.injector.last_call
+            await self._wait(wanted, self.injector.opened)
+            return "paced"
+        style = choose_style(self.key, self.server, self.cycle, index, self.weights)
+        if style == "piggyback":
+            if await self.injector.wait_user_exchange(self.max_wait_s):
+                await anyio.sleep(short_gap(self.key, self.server, self.cycle, index, style))
+                return style
+            style = "paced"                  # the user was idle: nothing to ride on
+        if style == "burst":
+            await self._wait(short_gap(self.key, self.server, self.cycle, index, style),
+                             self.injector.last_call)
+            return style
+        await self._wait(gap_from_profile(self.key, self.server, self.cycle, index,
+                                          self.profile), self.injector.last_call)
+        return "paced"
+
+    async def _wait(self, wanted: float | None, since: float | None) -> None:
+        if since is None:
+            return
         remaining = float(wanted or 0.0) - (time.monotonic() - since)
         if remaining > 0:
             await anyio.sleep(min(remaining, self.max_wait_s))
 
     async def call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> Any:
         self._index += 1
-        return await self.injector.call_tool(name, arguments)
+        self.styles.append(self._style)
+        return await self.injector.call_tool(name, arguments, purpose="probe",
+                                             style=self._style)

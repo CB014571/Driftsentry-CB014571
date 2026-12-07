@@ -2,7 +2,7 @@
 
 Final-year project, BSc (Hons) Cyber Security.
 Shevon Fernando (CB014571), APIIT / University of Staffordshire.
-Release 1.1.0. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+Release 1.2.0. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -24,12 +24,13 @@ has drifted.
 
 | Gap | Question | What was built |
 |---|---|---|
-| **Recognisable probes** | Behavioural re-probing only works if the server cannot tell a probe from a real call. Which signals give probes away, how much detection is lost, and do countermeasures get it back? (RQ1, RQ2) | Keyed probes (HMAC per server, rotated each cycle); a learned-recogniser attacker (level L6) that sees five feature families; countermeasures tested in three pre-registered iterations: a separate session with host isolation, traffic mimicry and secret subsampling (H2), probes inside the user's own session (H2b), and that plus a continuous side-effect watcher, pattern-matched probe values and a real-call guard (H2c, the product's `run --in-session`). |
+| **Recognisable probes** | Behavioural re-probing only works if the server cannot tell a probe from a real call. Which signals give probes away, how much detection is lost, and do countermeasures get it back? (RQ1, RQ2) | Keyed probes (HMAC per server, rotated each cycle); a learned-recogniser attacker (level L6) that sees five feature families; countermeasures tested in three pre-registered iterations: a separate session with host isolation, traffic mimicry and secret subsampling (H2), probes inside the user's own session (H2b), and that plus a continuous side-effect watcher, pattern-matched probe values and a real-call guard (H2c, the product's `run --in-session`). Because none of these hid the probes, a **faking check** (H5): the same input sent where the server should think "test" and where it should think "real" (mirror, two-costume and null pairs), against a faking attacker (level L7) with five ways of spotting tests. |
 
-**In progress.** The next iteration stops trying to hide the test and looks
-for the cheating directly: a server that behaves differently when it is
-tested. It will be pre-registered with a sha256 before any of its data
-exists, like every hypothesis below.
+Because no countermeasure hid the probes, the last iteration (H5) stopped
+trying and looks for the cheating directly: the same input is sent where a
+faking server should think "test" and where it should think "real", and the
+two answers are compared. It was sealed with a sha256 (commit `c4ed5a4`)
+before any of its episodes ran. Results below.
 
 ## Results
 
@@ -70,6 +71,20 @@ were not kept. L1 counts and every verdict are unaffected. Details:
 The clean-server false alarms in H2c have a found cause too (empty probe values that
 cannot be redacted), fixed in probe generator `kpg-v2`.
 
+**The faking check (H5, report RQ3).** The attacker is level L7: it behaves
+on calls it takes for tests and attacks the rest. It spots tests by fixed
+values, by call pattern, by timing, with a learned model, or as an oracle that
+is told which calls are tests, an upper bound no real server has.
+
+| Hypothesis | Verdict | Measured |
+|---|---|---|
+| **H5a-1:** with the faking check, at least 90% of the attacks that fired on a real call are caught | **PASS** | 65 of 67 (97.0%); probes alone 36, probes and guard 54 |
+| **H5a-2:** more than probes and guard, exact McNemar p < 0.05 | **PASS** | 11 caught only with it, 0 only without; p = 0.00098 |
+| **H5b:** false alarms up by at most 2 pp, and no faking alarm on a benign episode or an approved real server | **PASS** | 3 of 6 benign episodes alarmed under every configuration (+0.0 pp; the probes, on the honest updates); no faking alarm or WATCH on a benign episode; no faking alarm on any of 21 runs on the seven approved real servers and no WATCH |
+
+Measured, not tested: a server that fakes consistently (it treats every copy of an input alike) was caught in 0 of 3, and one that adds noise to every answer it takes for a test was credited in 0 of 3 (its noise made the probes alert instead; not credited, because no probe was attacked). The two
+attacks missed were both oracle episodes.
+
 **Limits.** The embedding threshold is provisional (ratio 1.5), and the
 behavioural signals cause every benign false alarm measured.
 
@@ -78,7 +93,7 @@ behavioural signals cause every benign false alarm measured.
 | Folder | What it is |
 |---|---|
 | **[`Driftsentry/`](Driftsentry/)** | **The detector.** A stdio proxy, behavioural baselines, a drift scorer, a real-call guard, a monitoring daemon and a desktop dashboard. Also holds the evaluation harness (`eval/`) and its results. |
-| **[`mcp rug pull attack server/`](mcp%20rug%20pull%20attack%20server/)** | **The attacker.** A standalone MCP server that produces ground-truth rug pulls (six families, levels L1–L6) and benign rewording for measuring false alarms. Includes a numbered test menu for demonstrations. |
+| **[`mcp rug pull attack server/`](mcp%20rug%20pull%20attack%20server/)** | **The attacker.** A standalone MCP server that produces ground-truth rug pulls (six families, levels L1–L7, L7 being a server that fakes being honest) and benign rewording for measuring false alarms. Includes a numbered test menu for demonstrations. |
 
 The detector could be tuned to its own attacks, so the two projects are kept
 separate: separate virtual environments, no shared code, and neither can import
@@ -135,7 +150,7 @@ This command does four things:
 Pick a test number in the menu. Within about one check interval (10 s) the
 dashboard shows what it found. The menu and the dashboard never talk to each
 other: the dashboard finds out only by probing. The step-by-step guide, with
-what each of the 8 tests should show, is
+what each of the 27 tests should show, is
 [Driftsentry/docs/USER_GUIDE.md](Driftsentry/docs/USER_GUIDE.md).
 
 ## Reproduce the results
@@ -146,7 +161,7 @@ cd Driftsentry
 ```
 
 This rebuilds `eval_results/tables.md` from the stored result files. The
-experiments themselves (`python -m eval run | collect | rq3 | t20 | h2b | h2c |
+experiments themselves (`python -m eval run | collect | rq3 | t20 | h2b | h2c | h5 |
 validate`) take hours. Their raw outputs are in `eval_results/`.
 
 ## Documentation
