@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.2.1: the demonstration measured, and a dashboard freeze fixed (2026-12-08)
+
+### Product (`Driftsentry/`)
+
+* **Fixed: the dashboard could freeze.** On Windows, psutil's `open_files()`
+  sometimes never returned, and it held the interpreter lock while it waited,
+  so the dashboard's check thread and its web page froze together (seen in two
+  of four dashboard runs of demo test 7.3 on 8 December; found from a thread
+  dump). Side-effect sweeps now run in a helper process
+  (`driftsentry/_sweeper.py`). A sweep that does not answer within 10 seconds
+  costs that one call's observation, reported as unavailable (so it can hide a
+  side effect but never invent one), and the helper is restarted. The
+  in-session proxy already swept in a separate process and was not affected.
+* The faking check's two answers are labelled **Sent as a TEST** and **Sent as
+  a REAL call** (were "when it believed it was tested / real"). The labels say
+  how DriftSentry sent each member. Which one the server took for a test is
+  its own guess, and in the demo the learned spotter guessed the other way
+  round.
+
+### Demonstration
+
+* All 27 menu tests were measured for four minutes each through the demo's
+  own path (`python -m eval.demo_measure`,
+  `eval_results/product/demo_expectations.json`). The results fill the
+  menu's expectations, the user guide's measured table and the viva runbook
+  (`Driftsentry/docs/VIVA_DEMO.md`). Every attack test alerted within 54
+  seconds. FAKING DETECTED appeared within four minutes in 7.2 and 7.3, after
+  the probes had alerted.
+
 ## 1.2.0: one gap, and catching a server that fakes (branch `gap1-focus`, 2026-12-06)
 
 H2, H2b and H2c showed that a server can learn to recognise DriftSentry's

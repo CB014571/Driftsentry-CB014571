@@ -1,4 +1,4 @@
-# DriftSentry code guide (release 1.2.0, Gap 1: catching a faking server)
+# DriftSentry code guide (release 1.2.1, Gap 1: catching a faking server)
 
 Where everything is, grouped by what it does. Each module's own docstring
 explains its design decisions; this page is the map.
@@ -28,7 +28,7 @@ explains its design decisions; this page is the map.
 | `camouflage.py` | Pacing and subsampling: probe gaps drawn from genuine traffic. |
 | `hostprofile.py` | Probe sessions announce the client identity the real client announced. |
 | `families.py` | Probe-family baselines: comparing behaviour across a template family rather than one fixed value. |
-| `sandbox.py`, `_watcher.py` | The side-effect monitor: files opened and hosts contacted by the server's process tree, swept continuously in a separate process. |
+| `sandbox.py`, `_watcher.py`, `_sweeper.py` | The side-effect monitor: files opened and hosts contacted by the server's process tree. In-session it is swept continuously by `_watcher.py`; per-call windows (approval, the dashboard's checks) are swept by `_sweeper.py`. Both run in a separate process, because on Windows psutil's `open_files()` can hang while holding the interpreter lock. |
 
 ### Catching a server that fakes being honest (H5, report RQ3)
 

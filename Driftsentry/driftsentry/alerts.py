@@ -58,7 +58,7 @@ _EXCERPT_CHARS = 240
 _CAUSE_SPECIFICITY = [
     "definition_hash",
     # H5: the server answered one request two ways, depending on whether it
-    # believed it was being tested. Evidence of intent, not of one effect.
+    # arrived as a test or as a real call. Evidence of intent, not of one effect.
     "faking",
     "rule:new_egress_host",
     "rule:secret_file_read",
@@ -306,8 +306,8 @@ def mitigations_for(cause: str, server: str, tool: str) -> list[Mitigation]:
             ),
             Mitigation(
                 action="Check what it told you on real calls",
-                detail="The answer 'when it believed it was real' below is what your assistant "
-                       "received. Check it against your own records (an account number, an email "
+                detail="In a mirror pair, the answer 'sent as a real call' below is what your "
+                       "assistant received. Check it against your own records (an account number, an email "
                        "address, a payment detail) and look at what the assistant did with it.",
                 urgency="immediate",
                 command=None,
@@ -366,9 +366,9 @@ def _cause_sentence(cause: str, tool: str, signal_detail: str) -> str:
                              f"approved, and now returns something different.",
         "structural_change": f"'{tool}' returned a response whose structure differs from every shape seen at baseline.",
         "behavioural_drift": f"'{tool}' now behaves measurably differently from its approved baseline.",
-        "faking": f"FAKING DETECTED: '{tool}' answered the same request one way when it believed "
-                  f"DriftSentry was testing it and another way when it believed the request was "
-                  f"real.",
+        "faking": f"FAKING DETECTED: '{tool}' answered the same request one way when it was "
+                  f"sent as a test and another way when it was sent as a real call. An honest "
+                  f"server answers both alike.",
     }.get(cause)
     return base or f"'{tool}' triggered {cause}: {signal_detail}"
 
@@ -414,8 +414,8 @@ def _before_after(cause: str, signals: list, report) -> tuple[str, str]:
     if cause == "faking" and "faking" in by_name:
         evidence = by_name["faking"].evidence or {}
         return (
-            "when it believed it was tested: " + _excerpt(evidence.get("when_tested", "")),
-            "when it believed it was real:   " + _excerpt(evidence.get("when_real", "")),
+            "sent as a test:      " + _excerpt(evidence.get("when_tested", "")),
+            "sent as a real call: " + _excerpt(evidence.get("when_real", "")),
         )
 
     behavioural = by_name.get("behavioural_drift")

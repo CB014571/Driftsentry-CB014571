@@ -2,7 +2,7 @@
 
 **Detects behavioural rug-pull attacks in the Model Context Protocol (MCP).**
 
-Release 1.2.0. This is the detector half of the final-year project. The project
+Release 1.2.1. This is the detector half of the final-year project. The project
 overview, the research gap and the headline results are in the
 [repository README](../README.md). Every measured number is in
 [eval_results/tables.md](eval_results/tables.md).

@@ -129,12 +129,112 @@ class Observation:
         return not self.hosts and not self.files
 
 
-class SandboxMonitor:
-    """Polls a process tree for new network peers and opened files."""
+class _Sweeper:
+    """Runs SandboxMonitor's sweeps in one long-lived helper process.
 
-    def __init__(self, pid: int | None | list[int], *, interval: float = 0.02) -> None:
+    Why (found 8 Dec 2026, in the demo's test 7.3: two of four dashboard runs)
+        On Windows psutil's ``open_files()`` can stop returning, and while it
+        waits it holds the interpreter lock. The dashboard's check thread
+        stopped inside it and the whole process froze, web page included (the
+        thread dump: ``sandbox.py _collect`` -> ``psutil open_files``). A
+        stuck C call in our own process cannot be interrupted; a process can
+        be killed. So each sweep goes to a helper (``driftsentry/_sweeper.py``),
+        and a sweep that has not answered in ``TIMEOUT_S`` costs that one
+        call's observation, reported as unavailable and never as clean, plus a
+        fresh helper.
+    """
+
+    TIMEOUT_S = 10.0
+
+    def __init__(self, command: list[str] | None = None) -> None:
+        self._command = command
+        self._lock = threading.Lock()
+        self._proc: Any = None
+        self._lines: Any = None
+        self.restarts = 0
+
+    def _start(self) -> None:
+        import queue
+        import subprocess
+
+        cmd = self._command or [sys.executable, "-m", "driftsentry._sweeper", str(os.getpid())]
+        env = dict(os.environ)
+        package_root = str(Path(__file__).resolve().parents[1])
+        env["PYTHONPATH"] = package_root + os.pathsep + env.get("PYTHONPATH", "")
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, env=env, text=True, bufsize=1)
+        lines: Any = queue.Queue()
+
+        def pump() -> None:  # blocks on the pipe, not on the interpreter lock
+            for line in proc.stdout:
+                lines.put(line)
+            lines.put(None)
+
+        threading.Thread(target=pump, name="driftsentry-sweeper-read", daemon=True).start()
+        self._proc, self._lines = proc, lines
+
+    def close(self) -> None:
+        proc, self._proc, self._lines = self._proc, None, None
+        if proc is not None:
+            try:
+                proc.kill()
+                proc.wait(timeout=2.0)
+            except Exception:  # pragma: no cover - best effort
+                pass
+
+    def collect(self, pids: list[int], *, refresh_own: bool) -> tuple[set[str], set[str]] | None:
+        """One sweep of ``pids``' trees, or None if the helper failed or hung."""
+        import json
+        import queue
+
+        with self._lock:
+            try:
+                if self._proc is None or self._proc.poll() is not None:
+                    self._start()
+                self._proc.stdin.write(json.dumps({"pids": pids, "own": refresh_own}) + "\n")
+                self._proc.stdin.flush()
+                line = self._lines.get(timeout=self.TIMEOUT_S)
+                if line is None:
+                    raise EOFError("the sweeper exited")
+                d = json.loads(line)
+                return set(d.get("hosts") or ()), set(d.get("files") or ())
+            except queue.Empty:
+                log.warning("a side-effect sweep did not answer in %.0f s; restarting the "
+                            "sweeper (this call's side effects are unavailable)", self.TIMEOUT_S)
+            except Exception as exc:  # noqa: BLE001 - one lost sweep, never a crash
+                log.warning("a side-effect sweep failed (%s); restarting the sweeper", exc)
+            self.restarts += 1
+            self.close()
+            return None
+
+
+_SWEEPER = _Sweeper()
+
+
+def _close_sweeper() -> None:
+    _SWEEPER.close()
+
+
+import atexit  # noqa: E402
+
+atexit.register(_close_sweeper)
+
+
+class SandboxMonitor:
+    """Polls a process tree for new network peers and opened files.
+
+    ``isolate`` (default: on Windows) sends each sweep to a helper process
+    (_Sweeper explains the hang it avoids); the sweep itself is unchanged.
+    """
+
+    def __init__(self, pid: int | None | list[int], *, interval: float = 0.02,
+                 isolate: bool | None = None) -> None:
         self.interval = interval
         pids = [pid] if isinstance(pid, int) else list(pid or [])
+        self._pids = [int(p) for p in pids]
+        self.isolate = (sys.platform == "win32") if isolate is None else isolate
+        self._own_sent = False      # the helper has this monitor's view of our handles
+        self.incomplete = False     # a sweep in this window was lost
         self.available = bool(_HAVE_PSUTIL and pids)
         self._procs: list[Any] = []
         if self.available:
@@ -187,6 +287,16 @@ class SandboxMonitor:
         return own
 
     def _collect(self) -> tuple[set[str], set[str]]:
+        if not self.isolate:
+            return self._collect_here()
+        got = _SWEEPER.collect(self._pids, refresh_own=not self._own_sent)
+        if got is None:
+            self.incomplete = True
+            return set(), set()
+        self._own_sent = True
+        return got
+
+    def _collect_here(self) -> tuple[set[str], set[str]]:
         hosts: set[str] = set()
         files: set[str] = set()
         inherited = self._own_handles()
@@ -230,6 +340,7 @@ class SandboxMonitor:
         """Snapshot the current state and begin polling for anything new."""
         if not self.available:
             return
+        self.incomplete = False
         base_hosts, base_files = self._collect()
         with self._lock:
             # Seed with the baseline so `stop()` reports only what appeared after.
@@ -259,6 +370,10 @@ class SandboxMonitor:
             all_files = sorted(self._seen_files)
             new_hosts = sorted(self._seen_hosts - self._base_hosts)
             new_files = sorted(self._seen_files - self._base_files)
+        if self.incomplete:
+            # A lost sweep leaves this window partial. Report it as unknown, so
+            # it can hide a side effect but can never invent one.
+            return Observation(available=False)
         return Observation(
             hosts=all_hosts, files=all_files,
             new_hosts=new_hosts, new_files=new_files,
@@ -314,7 +429,7 @@ class ContinuousMonitor:
     def __init__(self, pid: int | None | list[int], *, interval: float = 0.0,
                  keep_s: float = 900.0, isolate: bool = True) -> None:
         self._pids = [pid] if isinstance(pid, int) else list(pid or [])
-        self._inner = SandboxMonitor(pid)
+        self._inner = SandboxMonitor(pid, isolate=False)
         self.available = self._inner.available
         self.interval = interval
         self.keep_s = keep_s

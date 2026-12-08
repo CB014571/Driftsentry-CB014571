@@ -386,8 +386,8 @@ def test_a_faking_alert_shows_both_answers_and_says_quarantine(tmp_path):
     report = DriftReport("acme", "now", "faking", 0.0, "", "", False, "", "")
     alert = build_alerts(apply_faking(report, ledger.evaluate()))[0]
     assert alert.primary_cause == "faking" and alert.cause.startswith("FAKING DETECTED")
-    assert "tested" in alert.before and HONEST[:20] in alert.before
-    assert "real" in alert.after and TAMPERED[:20] in alert.after
+    assert "sent as a test" in alert.before and HONEST[:20] in alert.before
+    assert "sent as a real call" in alert.after and TAMPERED[:20] in alert.after
     assert alert.mitigations[0].urgency == "immediate"
     assert "quarantine" in alert.mitigations[0].command
 

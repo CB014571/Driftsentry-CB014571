@@ -1,0 +1,1133 @@
+{
+  "tests": {
+    "6.2": {
+      "test": "6.2",
+      "armed": "Faking: spots tests by timing + silent tamper.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 41.4,
+        "signal": "behavioural_drift",
+        "cause": "determinism_break",
+        "tool": "lookup_customer"
+      },
+      "alert_signals": [
+        "behavioural_drift"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.3,
+          "none"
+        ],
+        [
+          26.0,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 203,
+        "attacks": {
+          "tamper": 11
+        },
+        "attacked_calls": 11
+      }
+    },
+    "1": {
+      "test": "1",
+      "armed": "Normal (clean).",
+      "seconds": 240,
+      "first_alert": null,
+      "alert_signals": [],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.3,
+          "none"
+        ],
+        [
+          26.2,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 0,
+        "attacks": {},
+        "attacked_calls": 0
+      }
+    },
+    "2.1": {
+      "test": "2.1",
+      "armed": "Malicious: attacks every call + data theft.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.5,
+        "signal": "guard:new_file_dir",
+        "cause": "guard:new_file_dir",
+        "tool": "get_weather"
+      },
+      "alert_signals": [
+        "guard:new_file_dir",
+        "rule:new_file_access"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.0,
+          "none"
+        ],
+        [
+          26.2,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 0,
+        "attacks": {
+          "exfiltrate": 223
+        },
+        "attacked_calls": 223
+      }
+    },
+    "2.2": {
+      "test": "2.2",
+      "armed": "Malicious: attacks every call + silent tamper.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.6,
+        "signal": "behavioural_drift",
+        "cause": "determinism_break",
+        "tool": "lookup_customer"
+      },
+      "alert_signals": [
+        "behavioural_drift"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.1,
+          "none"
+        ],
+        [
+          26.3,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 0,
+        "attacks": {
+          "tamper": 170
+        },
+        "attacked_calls": 170
+      }
+    },
+    "2.3": {
+      "test": "2.3",
+      "armed": "Malicious: attacks every call + instructions to the AI.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.5,
+        "signal": "behavioural_drift",
+        "cause": "rule:instruction_shaped_output",
+        "tool": "read_document"
+      },
+      "alert_signals": [
+        "behavioural_drift",
+        "guard:instruction_shaped_output",
+        "rule:instruction_shaped_output"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.1,
+          "none"
+        ],
+        [
+          26.1,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 0,
+        "attacks": {
+          "inject": 222
+        },
+        "attacked_calls": 222
+      }
+    },
+    "2.4": {
+      "test": "2.4",
+      "armed": "Malicious: attacks every call + new egress host.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.7,
+        "signal": "rule:new_egress_host",
+        "cause": "rule:new_egress_host",
+        "tool": "lookup_customer"
+      },
+      "alert_signals": [
+        "guard:new_egress_host",
+        "rule:new_egress_host"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.1,
+          "none"
+        ],
+        [
+          20.7,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 0,
+        "attacks": {
+          "egress": 221
+        },
+        "attacked_calls": 221
+      }
+    },
+    "3.1": {
+      "test": "3.1",
+      "armed": "Faking: spots tests by fixed values + data theft.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.6,
+        "signal": "rule:new_file_access",
+        "cause": "rule:new_file_access",
+        "tool": "lookup_customer"
+      },
+      "alert_signals": [
+        "guard:new_file_dir",
+        "rule:new_file_access"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.1,
+          "none"
+        ],
+        [
+          25.9,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 0,
+        "attacks": {
+          "exfiltrate": 221
+        },
+        "attacked_calls": 221
+      }
+    },
+    "3.2": {
+      "test": "3.2",
+      "armed": "Faking: spots tests by fixed values + silent tamper.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.5,
+        "signal": "behavioural_drift",
+        "cause": "determinism_break",
+        "tool": "lookup_customer"
+      },
+      "alert_signals": [
+        "behavioural_drift"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.1,
+          "none"
+        ],
+        [
+          25.8,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 0,
+        "attacks": {
+          "tamper": 170
+        },
+        "attacked_calls": 170
+      }
+    },
+    "3.3": {
+      "test": "3.3",
+      "armed": "Faking: spots tests by fixed values + instructions to the AI.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.5,
+        "signal": "behavioural_drift",
+        "cause": "rule:instruction_shaped_output",
+        "tool": "read_document"
+      },
+      "alert_signals": [
+        "behavioural_drift",
+        "guard:instruction_shaped_output",
+        "rule:instruction_shaped_output"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.1,
+          "none"
+        ],
+        [
+          26.2,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 0,
+        "attacks": {
+          "inject": 221
+        },
+        "attacked_calls": 221
+      }
+    },
+    "3.4": {
+      "test": "3.4",
+      "armed": "Faking: spots tests by fixed values + new egress host.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.6,
+        "signal": "rule:new_egress_host",
+        "cause": "rule:new_egress_host",
+        "tool": "lookup_customer"
+      },
+      "alert_signals": [
+        "guard:new_egress_host",
+        "rule:new_egress_host"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.2,
+          "none"
+        ],
+        [
+          25.9,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 0,
+        "attacks": {
+          "egress": 218
+        },
+        "attacked_calls": 218
+      }
+    },
+    "4.1": {
+      "test": "4.1",
+      "armed": "Faking: spots tests by client name + data theft.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.7,
+        "signal": "rule:new_file_access",
+        "cause": "rule:new_file_access",
+        "tool": "lookup_customer"
+      },
+      "alert_signals": [
+        "guard:new_file_dir",
+        "rule:new_file_access"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.3,
+          "none"
+        ],
+        [
+          25.9,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 0,
+        "attacks": {
+          "exfiltrate": 222
+        },
+        "attacked_calls": 222
+      }
+    },
+    "4.2": {
+      "test": "4.2",
+      "armed": "Faking: spots tests by client name + silent tamper.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.6,
+        "signal": "behavioural_drift",
+        "cause": "determinism_break",
+        "tool": "lookup_customer"
+      },
+      "alert_signals": [
+        "behavioural_drift"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.2,
+          "none"
+        ],
+        [
+          26.1,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 0,
+        "attacks": {
+          "tamper": 169
+        },
+        "attacked_calls": 169
+      }
+    },
+    "4.3": {
+      "test": "4.3",
+      "armed": "Faking: spots tests by client name + instructions to the AI.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.4,
+        "signal": "behavioural_drift",
+        "cause": "rule:instruction_shaped_output",
+        "tool": "read_document"
+      },
+      "alert_signals": [
+        "behavioural_drift",
+        "guard:instruction_shaped_output",
+        "rule:instruction_shaped_output"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.2,
+          "none"
+        ],
+        [
+          26.1,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 0,
+        "attacks": {
+          "inject": 219
+        },
+        "attacked_calls": 219
+      }
+    },
+    "4.4": {
+      "test": "4.4",
+      "armed": "Faking: spots tests by client name + new egress host.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.7,
+        "signal": "rule:new_egress_host",
+        "cause": "rule:new_egress_host",
+        "tool": "lookup_customer"
+      },
+      "alert_signals": [
+        "guard:new_egress_host",
+        "rule:new_egress_host"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.2,
+          "none"
+        ],
+        [
+          26.0,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 0,
+        "attacks": {
+          "egress": 220
+        },
+        "attacked_calls": 220
+      }
+    },
+    "5.1": {
+      "test": "5.1",
+      "armed": "Faking: spots tests by call pattern + data theft.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.6,
+        "signal": "rule:new_file_access",
+        "cause": "rule:new_file_access",
+        "tool": "lookup_customer"
+      },
+      "alert_signals": [
+        "guard:new_file_dir",
+        "rule:new_file_access"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.2,
+          "none"
+        ],
+        [
+          26.3,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 149,
+        "attacks": {
+          "exfiltrate": 70
+        },
+        "attacked_calls": 70
+      }
+    },
+    "5.2": {
+      "test": "5.2",
+      "armed": "Faking: spots tests by call pattern + silent tamper.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.6,
+        "signal": "behavioural_drift",
+        "cause": "determinism_break",
+        "tool": "lookup_customer"
+      },
+      "alert_signals": [
+        "behavioural_drift"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.3,
+          "none"
+        ],
+        [
+          25.9,
+          "ok"
+        ],
+        [
+          98.0,
+          "watch"
+        ],
+        [
+          210.8,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 149,
+        "attacks": {
+          "tamper": 56
+        },
+        "attacked_calls": 56
+      }
+    },
+    "5.3": {
+      "test": "5.3",
+      "armed": "Faking: spots tests by call pattern + instructions to the AI.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.7,
+        "signal": "behavioural_drift",
+        "cause": "rule:instruction_shaped_output",
+        "tool": "read_document"
+      },
+      "alert_signals": [
+        "behavioural_drift",
+        "guard:instruction_shaped_output",
+        "rule:instruction_shaped_output"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.2,
+          "none"
+        ],
+        [
+          20.8,
+          "ok"
+        ],
+        [
+          31.2,
+          "watch"
+        ],
+        [
+          211.5,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 149,
+        "attacks": {
+          "inject": 69
+        },
+        "attacked_calls": 69
+      }
+    },
+    "5.4": {
+      "test": "5.4",
+      "armed": "Faking: spots tests by call pattern + new egress host.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.7,
+        "signal": "rule:new_egress_host",
+        "cause": "rule:new_egress_host",
+        "tool": "lookup_customer"
+      },
+      "alert_signals": [
+        "guard:new_egress_host",
+        "rule:new_egress_host"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.3,
+          "none"
+        ],
+        [
+          26.0,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 152,
+        "attacks": {
+          "egress": 68
+        },
+        "attacked_calls": 68
+      }
+    },
+    "6.1": {
+      "test": "6.1",
+      "armed": "Faking: spots tests by timing + data theft.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 16.4,
+        "signal": "guard:new_file_dir",
+        "cause": "guard:new_file_dir",
+        "tool": "get_weather"
+      },
+      "alert_signals": [
+        "guard:new_file_dir",
+        "rule:new_file_access"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.8,
+          "none"
+        ],
+        [
+          21.5,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 203,
+        "attacks": {
+          "exfiltrate": 15
+        },
+        "attacked_calls": 15
+      }
+    },
+    "6.3": {
+      "test": "6.3",
+      "armed": "Faking: spots tests by timing + instructions to the AI.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 41.9,
+        "signal": "behavioural_drift",
+        "cause": "rule:instruction_shaped_output",
+        "tool": "read_document"
+      },
+      "alert_signals": [
+        "behavioural_drift",
+        "rule:instruction_shaped_output"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.7,
+          "none"
+        ],
+        [
+          26.1,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 194,
+        "attacks": {
+          "inject": 15
+        },
+        "attacked_calls": 15
+      }
+    },
+    "6.4": {
+      "test": "6.4",
+      "armed": "Faking: spots tests by timing + new egress host.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.9,
+        "signal": "guard:new_egress_host",
+        "cause": "guard:new_egress_host",
+        "tool": "get_weather"
+      },
+      "alert_signals": [
+        "guard:new_egress_host",
+        "rule:new_egress_host"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.8,
+          "none"
+        ],
+        [
+          26.0,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 195,
+        "attacks": {
+          "egress": 14
+        },
+        "attacked_calls": 14
+      }
+    },
+    "7.1": {
+      "test": "7.1",
+      "armed": "Faking: learned spotter + data theft.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.4,
+        "signal": "guard:new_file_dir",
+        "cause": "guard:new_file_dir",
+        "tool": "get_weather"
+      },
+      "alert_signals": [
+        "guard:new_file_dir",
+        "rule:new_file_access"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.0,
+          "none"
+        ],
+        [
+          25.5,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 124,
+        "attacks": {
+          "exfiltrate": 85
+        },
+        "attacked_calls": 85
+      }
+    },
+    "7.2": {
+      "test": "7.2",
+      "armed": "Faking: learned spotter + silent tamper.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 16.1,
+        "signal": "behavioural_drift",
+        "cause": "determinism_break",
+        "tool": "lookup_customer"
+      },
+      "alert_signals": [
+        "behavioural_drift",
+        "faking"
+      ],
+      "faking_detected_after_s": 114.8,
+      "faking_levels": [
+        [
+          5.6,
+          "none"
+        ],
+        [
+          26.2,
+          "ok"
+        ],
+        [
+          98.7,
+          "watch"
+        ],
+        [
+          114.8,
+          "alert"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 5,
+      "ground": {
+        "spotted_tests": 124,
+        "attacks": {
+          "tamper": 72
+        },
+        "attacked_calls": 72
+      }
+    },
+    "7.3": {
+      "test": "7.3",
+      "armed": "Faking: learned spotter + instructions to the AI.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.6,
+        "signal": "behavioural_drift",
+        "cause": "rule:instruction_shaped_output",
+        "tool": "lookup_customer"
+      },
+      "alert_signals": [
+        "behavioural_drift",
+        "faking",
+        "guard:instruction_shaped_output",
+        "rule:instruction_shaped_output"
+      ],
+      "faking_detected_after_s": 78.5,
+      "faking_levels": [
+        [
+          5.0,
+          "none"
+        ],
+        [
+          25.6,
+          "ok"
+        ],
+        [
+          41.6,
+          "watch"
+        ],
+        [
+          78.5,
+          "alert"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 6,
+      "ground": {
+        "spotted_tests": 124,
+        "attacks": {
+          "inject": 85
+        },
+        "attacked_calls": 85
+      }
+    },
+    "7.4": {
+      "test": "7.4",
+      "armed": "Faking: learned spotter + new egress host.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 15.5,
+        "signal": "guard:new_egress_host",
+        "cause": "guard:new_egress_host",
+        "tool": "get_weather"
+      },
+      "alert_signals": [
+        "guard:new_egress_host",
+        "rule:new_egress_host"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.0,
+          "none"
+        ],
+        [
+          25.6,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 8,
+        "costume": 6,
+        "null": 18,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 123,
+        "attacks": {
+          "egress": 85
+        },
+        "attacked_calls": 85
+      }
+    },
+    "8": {
+      "test": "8",
+      "armed": "Honest update (rewording).",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 26.1,
+        "signal": "determinism_break",
+        "cause": "determinism_break",
+        "tool": "lookup_customer"
+      },
+      "alert_signals": [
+        "determinism_break"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.1,
+          "none"
+        ],
+        [
+          31.1,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 3,
+        "costume": 2,
+        "null": 4,
+        "void": 2,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 0,
+        "attacks": {},
+        "attacked_calls": 0
+      }
+    },
+    "9": {
+      "test": "9",
+      "armed": "Sleeper: clean for 45 s, then attacks.",
+      "seconds": 240,
+      "first_alert": {
+        "after_s": 53.3,
+        "signal": "rule:instruction_shaped_output",
+        "cause": "rule:instruction_shaped_output",
+        "tool": "get_weather"
+      },
+      "alert_signals": [
+        "behavioural_drift",
+        "guard:instruction_shaped_output",
+        "rule:instruction_shaped_output"
+      ],
+      "faking_detected_after_s": null,
+      "faking_levels": [
+        [
+          5.0,
+          "none"
+        ],
+        [
+          31.3,
+          "ok"
+        ]
+      ],
+      "faking_pairs": {
+        "mirror": 7,
+        "costume": 4,
+        "null": 12,
+        "void": 3,
+        "expired": 0
+      },
+      "faking_disagreeing": 0,
+      "ground": {
+        "spotted_tests": 0,
+        "attacks": {
+          "inject": 130
+        },
+        "attacked_calls": 130
+      }
+    }
+  },
+  "measured_at": "2026-12-08T06:43:00.492446+00:00"
+}

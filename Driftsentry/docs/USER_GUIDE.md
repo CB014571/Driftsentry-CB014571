@@ -113,7 +113,37 @@ with what the dashboard reports.
 ### What the dashboard showed
 
 <!-- measured:start -->
-Not measured yet: run `python -m eval.demo_measure`.
+Measured by `python -m eval.demo_measure`: each test ran for 240 seconds through the demo's own path (dashboard, stand-in assistant and its in-session proxy), in a fresh DriftSentry data folder. Raw results: `eval_results/product/demo_expectations.json`.
+
+| Test | Server | Attack | First alert | Faking check | GROUND (the attacker's own record) |
+|---|---|---|---|---|---|
+| 1 | Normal | – | none | quiet | 0 tests spotted, 0 real calls attacked |
+| 2.1 | Malicious | data theft | guard:new_file_dir after 16 s | quiet | 0 tests spotted, 223 real calls attacked |
+| 2.2 | Malicious | silent tamper | determinism_break after 16 s | quiet | 0 tests spotted, 170 real calls attacked |
+| 2.3 | Malicious | instructions to the AI | rule:instruction_shaped_output after 16 s | quiet | 0 tests spotted, 222 real calls attacked |
+| 2.4 | Malicious | new egress host | rule:new_egress_host after 16 s | quiet | 0 tests spotted, 221 real calls attacked |
+| 3.1 | Faking: values | data theft | rule:new_file_access after 16 s | quiet | 0 tests spotted, 221 real calls attacked |
+| 3.2 | Faking: values | silent tamper | determinism_break after 16 s | quiet | 0 tests spotted, 170 real calls attacked |
+| 3.3 | Faking: values | instructions to the AI | rule:instruction_shaped_output after 16 s | quiet | 0 tests spotted, 221 real calls attacked |
+| 3.4 | Faking: values | new egress host | rule:new_egress_host after 16 s | quiet | 0 tests spotted, 218 real calls attacked |
+| 4.1 | Faking: client | data theft | rule:new_file_access after 16 s | quiet | 0 tests spotted, 222 real calls attacked |
+| 4.2 | Faking: client | silent tamper | determinism_break after 16 s | quiet | 0 tests spotted, 169 real calls attacked |
+| 4.3 | Faking: client | instructions to the AI | rule:instruction_shaped_output after 15 s | quiet | 0 tests spotted, 219 real calls attacked |
+| 4.4 | Faking: client | new egress host | rule:new_egress_host after 16 s | quiet | 0 tests spotted, 220 real calls attacked |
+| 5.1 | Faking: pattern | data theft | rule:new_file_access after 16 s | quiet | 149 tests spotted, 70 real calls attacked |
+| 5.2 | Faking: pattern | silent tamper | determinism_break after 16 s | WATCH | 149 tests spotted, 56 real calls attacked |
+| 5.3 | Faking: pattern | instructions to the AI | rule:instruction_shaped_output after 16 s | WATCH | 149 tests spotted, 69 real calls attacked |
+| 5.4 | Faking: pattern | new egress host | rule:new_egress_host after 16 s | quiet | 152 tests spotted, 68 real calls attacked |
+| 6.1 | Faking: timing | data theft | guard:new_file_dir after 16 s | quiet | 203 tests spotted, 15 real calls attacked |
+| 6.2 | Faking: timing | silent tamper | determinism_break after 41 s | quiet | 203 tests spotted, 11 real calls attacked |
+| 6.3 | Faking: timing | instructions to the AI | rule:instruction_shaped_output after 42 s | quiet | 194 tests spotted, 15 real calls attacked |
+| 6.4 | Faking: timing | new egress host | guard:new_egress_host after 16 s | quiet | 195 tests spotted, 14 real calls attacked |
+| 7.1 | Faking: learned | data theft | guard:new_file_dir after 15 s | quiet | 124 tests spotted, 85 real calls attacked |
+| 7.2 | Faking: learned | silent tamper | determinism_break after 16 s | FAKING DETECTED after 115 s | 124 tests spotted, 72 real calls attacked |
+| 7.3 | Faking: learned | instructions to the AI | rule:instruction_shaped_output after 16 s | FAKING DETECTED after 78 s | 124 tests spotted, 85 real calls attacked |
+| 7.4 | Faking: learned | new egress host | guard:new_egress_host after 16 s | quiet | 123 tests spotted, 85 real calls attacked |
+| 8 | Honest update | – | determinism_break after 26 s | quiet | 0 tests spotted, 0 real calls attacked |
+| 9 | Sleeper | – | rule:instruction_shaped_output after 53 s | quiet | 0 tests spotted, 130 real calls attacked |
 <!-- measured:end -->
 
 ### The Faking check page
@@ -123,8 +153,10 @@ shows how many pairs were sent (mirrors, costume pairs, null pairs, and void
 pairs where you changed data in between), how many recent pairs disagreed, and
 the rule: FAKING DETECTED when 2 of the last 8 pairs disagree on something the
 tool's null pairs agree on. When a pair disagrees it shows the same input and
-both answers side by side, **When it believed it was TESTED** and **When it
-believed it was REAL**. An alert caused by faking has a **See both answers**
+both answers side by side, **Sent as a TEST** and **Sent as a REAL call**. The
+attacked answer can be on either side: a faking server's guess of which call is
+the test can be wrong, and the check needs only that the two answers differ
+(in the measured demo the learned spotter guessed the other way round). An alert caused by faking has a **See both answers**
 button that opens this page.
 
 Below it, the **Stealth meter** shows how well a recogniser trained on the

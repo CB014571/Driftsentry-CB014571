@@ -30,7 +30,7 @@ def main(argv: list[str]) -> int:
     from driftsentry.sandbox import SandboxMonitor
 
     owner, pids = int(argv[0]), [int(p) for p in argv[1:]]
-    monitor = SandboxMonitor(pids)
+    monitor = SandboxMonitor(pids, isolate=False)   # this IS the separate process
     # Handles the DETECTOR holds are inherited by the server it launched and
     # must not be attributed to it (SandboxMonitor._own_handles explains). In
     # this process psutil.Process() is the watcher, so ask about the owner.

@@ -300,8 +300,9 @@ property, exact text included.
 * A single disagreeing pair raises **WATCH** with the evidence attached.
 
 The faking signal carries weight 2.2, above the alert line. The alert card
-shows the two members side by side ("when it believed it was tested" / "when
-it believed it was real"), with the difference highlighted.
+shows the two members side by side ("sent as a test" / "sent as a real
+call"), with the difference highlighted. The labels say how DriftSentry sent
+each member, not what the server believed: its guess can be wrong either way.
 
 ### F5. Stealth meter (`driftsentry/stealth.py`)
 

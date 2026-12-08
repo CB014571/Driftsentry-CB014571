@@ -2,7 +2,7 @@
 
 Final-year project, BSc (Hons) Cyber Security.
 Shevon Fernando (CB014571), APIIT / University of Staffordshire.
-Release 1.2.0. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+Release 1.2.1. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 

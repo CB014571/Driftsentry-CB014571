@@ -242,8 +242,9 @@ def apply_faking(report: Any, verdict: FakingVerdict) -> Any:
 
     The finding goes on the tool of the most recent disagreeing pair, under a
     pseudo-probe named ``faking-pair``, with both members' answers as
-    evidence: "when it believed it was tested" and "when it believed it was
-    real".
+    evidence: "sent as a test" and "sent as a real call". Which member the
+    server took for a test is its own guess; the check needs only that the two
+    answers differ.
     """
     from driftsentry.scorer import ProbeScore, Signal, ToolScore
 
